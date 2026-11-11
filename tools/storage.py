@@ -10,7 +10,7 @@ import subprocess
 from .misc import GenericObject, setDirectoryOwner, setDirectoryPermission
 from .structures import XID, GUID
 from .config import Config
-from .constants import PropTags, ConfigIDs, PublicFIDs, PrivateFIDs, Misc
+from .constants import PropTags, PropTypes, ConfigIDs, PublicFIDs, PrivateFIDs, Misc
 from .rop import ntTime
 
 import traceback
@@ -59,6 +59,34 @@ def createPath(parent: str, name: str, fileUid=None, fileGid=None):
             except Exception:
                 logger.warn(f"failed to set ownership on '{path}' to {fileUid}/{fileGid}")
     return path
+
+
+def setDefaultPortrait(user):
+    """Store the default portrait as photo of a user.
+
+    gromox reads the photo from a named property of the mailbox store.
+    Failures are only logged.
+
+    Parameters
+    ----------
+    user : orm.users.Users
+        User with a mailbox store
+    """
+    from services import Service
+    try:
+        with open(os.path.join(Config["options"]["dataPath"], Config["options"]["portrait"]), "rb") as file:
+            portrait = file.read()
+        with Service("exmdb") as exmdb:
+            client = exmdb.user(user)
+            photo = client.resolveNamedProperties(True, [exmdb.PropertyName(exmdb.GUID.PSETID_GROMOX, "photo")])[0]
+            if not photo:
+                raise ValueError("property name not resolved")
+            if client.setStoreProperties(0, [exmdb.TaggedPropval(photo << 16 | PropTypes.BINARY, portrait)]):
+                raise ValueError("property not accepted")
+    except FileNotFoundError:
+        pass
+    except Exception as err:
+        logger.warning(f"Could not set the default portrait of '{user.username}': {err}")
 
 
 class SetupContext:
@@ -286,6 +314,7 @@ class UserSetup(SetupContext):
                 setDirectoryPermission(self.user.maildir, Config["options"].get("filePermissions"))
             except Exception as err:
                 logger.warn("Could not set user directory ownership: "+" - ".join(str(arg) for arg in err.args))
+            setDefaultPortrait(self.user)
             self.success = True
         except PermissionError as err:
             logger.error(traceback.format_exc())
@@ -321,11 +350,6 @@ class UserSetup(SetupContext):
         os.mkdir(self.user.maildir+"/ext")
         os.mkdir(self.user.maildir+"/cid")
         os.mkdir(self.user.maildir+"/config")
-        thumbnailSrc = os.path.join(Config["options"]["dataPath"], Config["options"]["portrait"])
-        try:
-            shutil.copy(thumbnailSrc, self.user.maildir+"/config/portrait.jpg")
-        except FileNotFoundError:
-            pass
 
     def createSearchFolder(self, folderID: int, userID: int):
         """Create exmdb search folder entries."""
