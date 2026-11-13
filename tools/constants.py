@@ -2,9 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2020-2021 grommunio GmbH
 
-SERIAL_ENDIAN = "little"  # Endianness used for binary serialization
-
-
 _perms = {
     "readany": 0x1,
     "create": 0x2,
@@ -1158,18 +1155,6 @@ class PropTags(_ReverseLookup):
         return tag, value
 
 
-class ConfigIDs(_ReverseLookup):
-    MAILBOX_GUID = 1
-    CURRENT_EID = 2
-    MAXIMUM_EID = 3
-    LAST_CHANGE_NUMBER = 4
-    LAST_ARTICLE_NUMBER = 5
-    LAST_CID = 6
-    SEARCH_STATE = 7
-    DEFAULT_PERMISSION = 8
-    ANONYMOUS_PERMISSION = 9
-
-
 class PublicFIDs(_ReverseLookup):
     ROOT = 0x01
     IPMSUBTREE = 0x02
@@ -1256,11 +1241,6 @@ class TableFlags(_ReverseLookup):
     USEUNICODE = 0x40
     SUPPRESSNOTIFICATIONS = 0x80
     CONVERSATIONMEMBERS = 0x80
-
-
-class Misc:
-    ALLOCATED_EID_RANGE = 0x10000
-    CHANGE_NUMBER_BEGIN = 0x800000000000
 
 
 class FolderNames():

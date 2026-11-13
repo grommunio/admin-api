@@ -50,6 +50,7 @@ class ExmdbService:
         cls.host = Config["options"].get("exmdbHost", "::1")
         cls.port = Config["options"].get("exmdbPort", "5000")
         cls.pyexmdb = pyexmdb
+        cls.storeRpc = hasattr(pyexmdb.ExmdbQueries, "createStore")  # pyexmdb >= 1.12
         cls.loaded = True
 
     def client(self, homedir, isPrivate):

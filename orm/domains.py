@@ -388,11 +388,19 @@ class Domains(DataModel, DB.Base, NotifyTable):
             with AutoClean(lambda: DB.session.rollback()):
                 DB.session.add(domain)
                 DB.session.flush()
-                domain.homeserverID, domain.homedir = Servers.allocDomain(domain.ID, props.get("homeserver"))
-                with DomainSetup(domain, DB.session) as ds:
-                    ds.run()
+                domain.homeserverID, prefix = Servers.allocDomain(domain.ID, props.get("homeserver"))
+                # Not usable while its directory may still be that of an earlier domain
+                status, domain.domainStatus = domain.domainStatus, Domains.DELETED
+                ds = DomainSetup(domain, DB.session, prefix)
+                ds.run()
                 if not ds.success:
+                    DB.session.rollback()
+                    if inspect(domain).persistent:  # Was committed for the mailbox server
+                        DB.session.delete(domain)
+                        DB.session.commit()
                     return "Error during domain setup: "+ds.error, ds.errorCode
+                domain.domainStatus = status
+                Domains.NTtouch()
                 if chat:
                     domain.chat = chat
                 DB.session.commit()

@@ -5,60 +5,209 @@
 import ipaddress
 import os
 import shutil
-import subprocess
+import stat
 
-from .misc import GenericObject, setDirectoryOwner, setDirectoryPermission
-from .structures import XID, GUID
+from .misc import GenericObject
 from .config import Config
-from .constants import PropTags, PropTypes, ConfigIDs, PublicFIDs, PrivateFIDs, Misc
-from .rop import ntTime
+from .constants import ExchangeErrors, ExmdbCodes, PropTypes
 
 import traceback
 
-import sqlite3
 import time
 
 import logging
 logger = logging.getLogger("storage")
 
+_maxPathLength = 128  # Size of users.maildir and domains.homedir
+_lagDelays = (0.2, 0.4, 0.6, 0.8, 1.0)  # Seconds to wait for a commit to reach the mailbox server
+_notOffered = "gromox on {} is too old to create or remove stores"
+_notWritable = "mailbox server {} cannot write to '{}' or a directory above it"
 
-def createPath(parent: str, name: str, fileUid=None, fileGid=None):
-    """Create storage path.
+
+class StoreError(Exception):
+    """An operation on a mailbox store failed.
+
+    The `code` attribute contains the HTTP status code describing the error.
+    """
+
+    def __init__(self, message, code=500):
+        super().__init__(message)
+        self.code = code
+
+
+class _NoAnswer(Exception):
+    """A mailbox server could not be asked or did not answer.
+
+    The `sent` attribute tells whether the request was sent, in which case it may have been carried out.
+    """
+
+    def __init__(self, message, sent=False):
+        super().__init__(message)
+        self.sent = sent
+
+
+def storeCandidates(prefix, name):
+    """Get the directories to try for the store of a user or domain.
+
+    The store of a user is placed in <prefix>/<domain>/<local part>, the store of a domain in <prefix>/<domain>.
+    "~1", "~2" etc. is appended to the name of a directory that is taken or has a special meaning.
 
     Parameters
     ----------
-    parent : str
-        Parent directory
+    prefix : str
+        Directory containing the stores
     name : str
-        User or domain name
-
-    Raises
-    ------
-    OSError
-        Directory creation failed.
+        Name of the user or domain
 
     Returns
     -------
-    path : str
-        The full path of the created directory (without trailing slash)
+    list
+        Directories in the order to try
     """
-    homepath = list(reversed(name.split('@')))
-    leaf = homepath[-1]
-    path = os.path.join(parent, *homepath)
-    counter = 0
-    while os.path.exists(path):
-        counter += 1
-        homepath[-1] = f"{leaf}~{counter}"
-        path = os.path.join(parent, *homepath)
-    os.makedirs(path)
-    if fileUid is not None or fileGid is not None:
-        for h in homepath:
+    *parents, leaf = reversed(name.split("@"))
+    parent = os.path.join(os.path.normpath(prefix), *parents)
+    suffixes = ["~"+str(number) for number in range(1, 21)]
+    if leaf not in ("", ".", ".."):
+        suffixes.insert(0, "")
+    return [os.path.join(parent, leaf+suffix) for suffix in suffixes]
+
+
+def nestedDirs(first, second):
+    """Check whether two directories are the same or one of them contains the other."""
+    first, second = (os.path.join(os.path.normpath(path), "") for path in (first, second))
+    return first.startswith(second) or second.startswith(first)
+
+
+def repairPermissions(path):
+    """Make the directories above a mailbox directory writable for the mailbox server.
+
+    Only directories on this host below userPrefix or domainPrefix are changed, and only those of the current
+    user unless it is root. Symbolic links below the prefix are not followed.
+
+    Parameters
+    ----------
+    path : str
+        Mailbox directory
+
+    Returns
+    -------
+    bool
+        Whether a permission was changed
+    """
+    path = os.path.normpath(path)
+    uid = os.geteuid()
+    gid = Config["options"].get("fileGid")
+    changed = False
+    for prefix in (Config["options"]["userPrefix"], Config["options"]["domainPrefix"]):
+        current = os.path.normpath(prefix)
+        if not path.startswith(os.path.join(current, "")):
+            continue
+        names = os.path.dirname(path)[len(current):].strip(os.sep)
+        try:
+            parent = os.open(current, os.O_RDONLY | os.O_DIRECTORY)
+        except OSError:
+            continue
+        try:
+            for name in names.split(os.sep) if names else ():
+                fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+                os.close(parent)
+                parent, current = fd, os.path.join(current, name)
+                status = os.fstat(fd)
+                if gid is not None and (uid == 0 or status.st_uid == uid) and not status.st_mode & stat.S_IWGRP:
+                    try:
+                        shutil.chown(fd, group=gid)
+                    except (LookupError, OSError):
+                        continue
+                    os.fchmod(fd, stat.S_IMODE(status.st_mode) | stat.S_IWGRP)
+                    logger.warning(f"Added group write permission to '{current}' for the mailbox server")
+                    changed = True
+        except OSError:
+            pass
+        finally:
+            os.close(parent)
+    return changed
+
+
+def _exmdb():
+    """Get the exmdb service for store management requests.
+
+    Raises
+    ------
+    StoreError
+        The service is not available or does not provide the requests
+
+    Returns
+    -------
+    services.exmdb.ExmdbService
+        exmdb service
+    """
+    from services import Service, ServiceUnavailableError
+    try:
+        exmdb = Service("exmdb").service()
+        if not exmdb.storeRpc:
+            raise StoreError("python3-pyexmdb >= 1.12 required", 503)
+    except ServiceUnavailableError as err:
+        raise StoreError(err.args[0], 503)
+    return exmdb
+
+
+def _storeRequest(exmdb, name, host, path, private, lag, lagResults):
+    """Send createStore or deleteStore to a mailbox server and return its result.
+
+    The server looks the directory up in the database, where a commit made right before may not have arrived
+    yet. A result in `lagResults` is asked for again as long as `lag` provides a time to wait.
+    """
+    while True:
+        result = None
+        try:
+            client = exmdb.ExmdbQueries(host, exmdb.port, path, private)
+        except exmdb.ExmdbError as err:
+            code = getattr(err, "code", None)
+            if code == ExmdbCodes.ACCESS_DENY:
+                raise _NoAnswer(f"exmdb on {host} does not accept connections from this host, check exmdb_hosts_allow there")
+            if code != ExmdbCodes.MISCONFIG_PREFIX:
+                raise _NoAnswer(f"exmdb on {host} port {exmdb.port} is not available: {err}")
+        else:
             try:
-                parent = os.path.join(parent, h)
-                shutil.chown(parent, fileUid, fileGid)
-            except Exception:
-                logger.warn(f"failed to set ownership on '{path}' to {fileUid}/{fileGid}")
-    return path
+                result = getattr(client, name)(path)
+            except exmdb.ExmdbError as err:
+                raise _NoAnswer(f"mailbox server {host} did not answer the request for '{path}': {err}", sent=True)
+            if result not in lagResults:
+                return result
+        delay = next(lag, None)
+        if delay is None:
+            if result is None:
+                raise StoreError(f"mailbox server {host} does not serve '{path}'")
+            return result
+        time.sleep(delay)
+
+
+def _createStore(exmdb, host, path, private):
+    """Have a mailbox server create a store, return False if the directory is taken."""
+    queries = exmdb.ExmdbQueries
+    lag = iter(_lagDelays)
+    repaired = False
+    while True:
+        try:
+            result = _storeRequest(exmdb, "createStore", host, path, private, lag, (queries.EC_NOT_FOUND,))
+        except _NoAnswer as err:
+            raise StoreError(str(err), 503)
+        if result != queries.EC_STORAGE_ACCESS_DENIED or repaired or not repairPermissions(path):
+            break
+        repaired = True
+    if result == queries.EC_SUCCESS:
+        return True
+    if result == queries.EC_DUPLICATE_NAME:
+        return False
+    if result == queries.EC_NOT_SUPPORTED:
+        raise StoreError(_notOffered.format(host), 503)
+    if result == queries.EC_BUSY:
+        raise StoreError(f"mailbox server {host} is busy with '{path}', try again later", 503)
+    if result == queries.EC_STORAGE_ACCESS_DENIED:
+        raise StoreError(_notWritable.format(host, path))
+    if result == queries.EC_ACCESS_DENIED:
+        raise StoreError(f"mailbox server {host} refused to create '{path}', see the gromox log there")
+    raise StoreError(f"mailbox server {host} did not create '{path}': {ExchangeErrors.lookup(result, hex(result))}")
 
 
 def setDefaultPortrait(user):
@@ -89,346 +238,130 @@ def setDefaultPortrait(user):
         logger.warning(f"Could not set the default portrait of '{user.username}': {err}")
 
 
-class SetupContext:
-    def __enter__(self):
-        """Enter context."""
-        self._dirs = []
-        self.success = False
-        return self
+class StoreSetup:
+    """Creation of the store of a user or domain.
 
-    def __exit__(self, *args):
-        """Exit context.
-
-        If success is not set to True, any directories created are removed.
-        """
-        if not self.success:
-            for d in self._dirs:
-                try:
-                    shutil.rmtree(d)
-                except Exception:
-                    pass
-        if getattr(self, "exmdb", None) is not None:
-            self.exmdb.rollback()
-
-    def createGenericFolder(self, folderID: int, objectID: int):
-        """Create a generic MS Exchange folder.
-
-        Parameters
-        ----------
-        folderID : int
-            ID of the new folder.
-        parentID : int
-            ID of the parent folder (or `None` to create root folder).
-        objectID : int
-            ID of the domain to create the folder for.
-        displayName : str
-            Name of the folder.
-        containerClass : str, optional
-            Container class of the folder. The default is None.
-        """
-        currentEid = self.lastEid+1
-        self.lastEid += Misc.ALLOCATED_EID_RANGE
-        self.exmdb.execute("INSERT INTO allocated_eids VALUES (?, ?, ?, 1)", (currentEid, self.lastEid, int(time.time())))
-        self.lastCn += 1
-        self.lastArt += 1
-        ntNow = ntTime()
-        xidData = XID.fromDomainID(objectID, self.lastCn).serialize()
-        stmt = "INSERT INTO folder_properties VALUES (?, ?, ?)"
-        self.exmdb.execute(stmt, (folderID, PropTags.CREATIONTIME, ntNow))
-        self.exmdb.execute(stmt, (folderID, PropTags.LASTMODIFICATIONTIME, ntNow))
-        self.exmdb.execute(stmt, (folderID, PropTags.LOCALCOMMITTIMEMAX, ntNow))
-        self.exmdb.execute(stmt, (folderID, PropTags.HIERREV, ntNow))
-        self.exmdb.execute(stmt, (folderID, PropTags.CHANGEKEY, xidData))
-        self.exmdb.execute(stmt, (folderID, PropTags.PREDECESSORCHANGELIST, b'\x16'+xidData))
-
-    def mkext(self, command, name):
-        """Try to databases with external tools.
-
-        Executes shell command to create database files.
-        Fails if the command terminates with non-zero exit code.
-
-        Parameters
-        ----------
-        command : str
-            Command to execute
-        name : str
-            Name of the entity.
-
-        Returns
-        -------
-        bool
-            True if successful, False otherwise.
-        """
-        try:
-            res = subprocess.run((command, name), stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
-            if res.returncode:
-                logger.warning("{} return non-zero exit code ({}): {}".format(command, res.returncode, res.stdout))
-                return False
-            if res.stdout:
-                logger.debug("{} (stdout): {}".format(command, res.stdout))
-            if res.stderr:
-                logger.debug("{} (stderr): {}".format(command, res.stderr))
-        except Exception as err:
-            logger.error("Failed to run {} ({}): {}".format(command, type(err).__name__,
-                                                            " - ".join(str(arg) for arg in err.args)))
-            return False
-        return True
-
-
-class DomainSetup(SetupContext):
-    """Domain initialization context.
-
-    Can be used in a with context to ensure automatic cleanup of created directories if an error occurs.
-    Invocation of the run() method creates the complete directory structure required by a domain and
-    sets up the initial MS Exchange database.
+    Invocation of the run() method assigns a directory that is not in use to the object and has its mailbox
+    server create the store there. The server looks the directory up in the database, so the object is committed
+    beforehand.
 
     If everything went well, the `success` attribute is set to True.
-    If any exception occurs it is caught and the stack trace is written to the log. In this case, the `error` attribute
-    contains a short error description and the `errorCode` attribute is set to an appropriate HTTP status code.
+    Otherwise the `error` attribute contains a short error description and the `errorCode` attribute is set to an
+    appropriate HTTP status code. The object may have been committed and is to be removed by the caller.
     """
 
-    def __init__(self, domain, session):
-        """Initialize context object
+    def __init__(self, obj, session, prefix, name, attribute, private):
+        """Initialize store setup.
+
+        Parameters
+        ----------
+        obj : orm.users.Users or orm.domains.Domains
+            Object to create the store of, which must have been flushed
+        session : sqlalchemy.orm.Session
+            Database session of the object
+        prefix : str
+            Directory to place the store in
+        name : str
+            Name of the object
+        attribute : str
+            Attribute of the object the directory is assigned to
+        private : bool
+            Whether it is the store of a user, not the public store of a domain
+        """
+        self.obj = obj
+        self.session = session
+        self.prefix = prefix
+        self.name = name
+        self.attribute = attribute
+        self.private = private
+
+        self.success = False
+        self.error = self.errorCode = None
+
+    @staticmethod
+    def taken(path):
+        """Check whether a directory is assigned to a user or domain."""
+        from orm.domains import Domains
+        from orm.users import Users
+        return Users.query.filter(Users.maildir == path).count() > 0 or \
+            Domains.query.filter(Domains.homedir == path).count() > 0
+
+    def create(self):
+        """Assign a directory and create the store.
+
+        Raises
+        ------
+        StoreError
+            The store could not be created
+        """
+        if nestedDirs(Config["options"]["userPrefix"], Config["options"]["domainPrefix"]):
+            raise StoreError("userPrefix and domainPrefix must not overlap")
+        exmdb = _exmdb()
+        host = self.obj.homeserver.hostname if self.obj.homeserver is not None else exmdb.host
+        for path in storeCandidates(self.prefix, self.name):
+            if len(path) > _maxPathLength:
+                raise StoreError(f"directory '{path}' is longer than {_maxPathLength} characters", 400)
+            if self.taken(path):
+                continue
+            setattr(self.obj, self.attribute, path)
+            self.session.commit()
+            if _createStore(exmdb, host, path, self.private):
+                return
+        raise StoreError(f"no unused directory found for '{self.name}'")
+
+    def run(self):
+        """Run store creation."""
+        try:
+            self.create()
+            self.success = True
+        except StoreError as err:
+            logger.error(f"Could not create the store of '{self.name}': {err}")
+            self.error, self.errorCode = str(err), err.code
+        except Exception:
+            logger.error(traceback.format_exc())
+            self.error, self.errorCode = "Unknown error", 500
+
+
+class DomainSetup(StoreSetup):
+    """Creation of the public store of a domain, see StoreSetup."""
+
+    def __init__(self, domain, session, prefix):
+        """Initialize store setup.
 
         Parameters
         ----------
         domain : orm.domains.Domains
-            Domain to initialize.
+            Domain to create the store of
+        session : sqlalchemy.orm.Session
+            Database session of the domain
+        prefix : str
+            Directory to place the store in
         """
-
-        self.lastEid = Misc.ALLOCATED_EID_RANGE
-        self.lastCn = Misc.CHANGE_NUMBER_BEGIN
-        self.lastArt = 0
-
-        self.domain = domain
-        self.session = session
-
-        self.success = False
-        self.error = self.errorCode = None
-
-    def run(self):
-        """Run domain home directory initialization."""
-        try:
-            fileUid, fileGid = Config["options"].get("fileUid"), Config["options"].get("fileGid")
-            self.createHomedir(fileUid, fileGid)
-            self.session.commit()
-            self.createExmdb()
-            try:
-                setDirectoryOwner(self.domain.homedir, fileUid, fileGid)
-                setDirectoryPermission(self.domain.homedir, Config["options"].get("filePermissions"))
-            except Exception as err:
-                logger.warn("Could not set domain directory ownership: "+" - ".join(str(arg) for arg in err.args))
-            self.success = True
-        except PermissionError as err:
-            logger.error(traceback.format_exc())
-            self.error = "Could not create home directory ({})".format(err.args[1])
-            self.errorCode = 500
-            self.domain.homedir = ""
-        except FileExistsError:
-            logger.error("Failed to create {}: Directory exists.".format(self.domain.homedir))
-            self.error = "Could not create home directory: File exists"
-            self.errorCode = 500
-            self.domain.homedir = ""
-        except Exception:
-            logger.error(traceback.format_exc())
-            self.error = "Unknown error"
-            self.errorCode = 500
-            self.domain.homedir = ""
-
-    def createHomedir(self, fileUid, fileGid):
-        """Set up directory structure for a domain.
-
-        Creates the home directory according to its ID in the prefix specified in the configuration.
-        Intermediate directories are created automatically if necessary.
-
-        Additional `cid`, `log` and `tmp` subdirectories are created in the home directory.
-        """
-        self.domain.homedir = createPath(self.domain.homedir, self.domain.domainname, fileUid, fileGid)
-        self._dirs.append(self.domain.homedir)
-        os.mkdir(self.domain.homedir+"/exmdb")
-        os.mkdir(self.domain.homedir+"/cid")
-        os.mkdir(self.domain.homedir+"/log")
-        os.mkdir(self.domain.homedir+"/tmp")
-
-    def createExmdb(self):
-        """Create exchange SQLite database for domain.
-
-        Database is placed under <homedir>/exmdb/exchange.sqlite3.
-        """
-        if self.mkext("gromox-mkpublic", self.domain.domainname):
-            return
-        dbPath = os.path.join(self.domain.homedir, "exmdb", "exchange.sqlite3")
-        shutil.copy("res/domain.sqlite3", dbPath)
-        self.exmdb = sqlite3.connect(dbPath)
-        self.exmdb.execute("INSERT INTO store_properties VALUES (?, ?)", (PropTags.CREATIONTIME, ntTime()))
-        self.createGenericFolder(PublicFIDs.ROOT, self.domain.ID)
-        self.createGenericFolder(PublicFIDs.IPMSUBTREE, self.domain.ID)
-        self.createGenericFolder(PublicFIDs.NONIPMSUBTREE, self.domain.ID)
-        self.createGenericFolder(PublicFIDs.EFORMSREGISTRY, self.domain.ID)
-        self.exmdb.execute("INSERT INTO configurations VALUES (?, ?)", (ConfigIDs.MAILBOX_GUID, str(GUID.random())))
-        self.exmdb.commit()
-        self.exmdb.close()
-        self.exmdb = None
+        super().__init__(domain, session, prefix, domain.domainname, "homedir", False)
 
 
-class UserSetup(SetupContext):
-    """User initialization context.
+class UserSetup(StoreSetup):
+    """Creation of the store of a user, see StoreSetup."""
 
-    Can be used in a with context to ensure automatic cleanup of created directories if an error occurs.
-    Invocation of the run() method creates the complete directory structure required by a user and
-    sets up the initial MS Exchange databases (exchange.sqlite3 and midb.sqlite3).
-
-    If everything went well, the `success` attribute is set to True.
-    If any exception occurs it is caught and the stack trace is written to the log. In this case, the `error` attribute
-    contains a short error description and the `errorCode` attribute is set to an appropriate HTTP status code.
-    """
-
-    def __init__(self, user, session):
-        """Initialize context object.
+    def __init__(self, user, session, prefix):
+        """Initialize store setup.
 
         Parameters
         ----------
         user : orm.users.Users
-            User to initialize.
+            User to create the store of
+        session : sqlalchemy.orm.Session
+            Database session of the user
+        prefix : str
+            Directory to place the store in
         """
-        self.lastEid = Misc.ALLOCATED_EID_RANGE
-        self.lastCn = Misc.CHANGE_NUMBER_BEGIN
-        self.lastArt = 0
-
-        self.user = user
-        self.session = session
-
-        self.success = False
-        self.error = self.errorCode = None
+        super().__init__(user, session, prefix, user.username, "maildir", True)
 
     def run(self):
-        """Run user home directory initialization."""
-        try:
-            fileUid, fileGid = Config["options"].get("fileUid"), Config["options"].get("fileGid")
-            self.createHomedir(fileUid, fileGid)
-            self.session.commit()
-            self.createExmdb()
-            self.createMidb()
-            try:
-                setDirectoryOwner(self.user.maildir, fileUid, fileGid)
-                setDirectoryPermission(self.user.maildir, Config["options"].get("filePermissions"))
-            except Exception as err:
-                logger.warn("Could not set user directory ownership: "+" - ".join(str(arg) for arg in err.args))
-            setDefaultPortrait(self.user)
-            self.success = True
-        except PermissionError as err:
-            logger.error(traceback.format_exc())
-            self.error = "Could not create home directory ({})".format(err.args[1])
-            self.errorCode = 500
-            self.user.maildir = ""
-        except FileExistsError:
-            logger.error("Failed to create {}: Directory exists.".format(self.domain.homedir))
-            self.error = "Could not create home directory: File exists"
-            self.errorCode = 500
-            self.user.maildir = ""
-        except Exception:
-            logger.error(traceback.format_exc())
-            self.error = "Unknown error"
-            self.errorCode = 500
-            self.user.maildir = ""
-
-    def createHomedir(self, fileUid=None, fileGid=None):
-        """Set up directory structure for a user.
-
-        Creates the home directory according to its ID in the prefix set in the configuration.
-        Intermediate directories are created automatically if necessary.
-
-        Additional `cid`, `config`, `eml`, `ext` and `tmp` subdirectories are created in the home directory.
-        """
-        self.user.maildir = createPath(self.user.maildir, self.user.username, fileUid, fileGid)
-        self._dirs.append(self.user.maildir)
-        os.mkdir(self.user.maildir+"/exmdb")
-        os.mkdir(self.user.maildir+"/tmp")
-        os.mkdir(self.user.maildir+"/tmp/imap.rfc822")
-        os.mkdir(self.user.maildir+"/tmp/faststream")
-        os.mkdir(self.user.maildir+"/eml")
-        os.mkdir(self.user.maildir+"/ext")
-        os.mkdir(self.user.maildir+"/cid")
-        os.mkdir(self.user.maildir+"/config")
-
-    def createSearchFolder(self, folderID: int, userID: int):
-        """Create exmdb search folder entries."""
-        self.lastCn += 1
-        self.lastArt += 1
-        ntNow = ntTime()
-        xidData = XID.fromDomainID(userID, self.lastCn).serialize()
-        stmt = "INSERT INTO folder_properties VALUES (?,?,?)"
-        self.exmdb.execute(stmt, (folderID, PropTags.CREATIONTIME, ntNow))
-        self.exmdb.execute(stmt, (folderID, PropTags.LASTMODIFICATIONTIME, ntNow))
-        self.exmdb.execute(stmt, (folderID, PropTags.HIERREV, ntNow))
-        self.exmdb.execute(stmt, (folderID, PropTags.LOCALCOMMITTIMEMAX, ntNow))
-        self.exmdb.execute(stmt, (folderID, PropTags.CHANGEKEY, xidData))
-        self.exmdb.execute(stmt, (folderID, PropTags.PREDECESSORCHANGELIST, b'\x16'+xidData))
-
-    def createExmdb(self):
-        """Create exchange SQLite database for user.
-
-        Database is placed under <homedir>/exmdb/exchange.sqlite3.
-        """
-        if self.mkext("gromox-mkprivate", self.user.username):
-            return
-        dbPath = os.path.join(self.user.maildir, "exmdb", "exchange.sqlite3")
-        shutil.copy("res/user.sqlite3", dbPath)
-        self.exmdb = sqlite3.connect(dbPath)
-        ntNow = ntTime()
-        stmt = "INSERT INTO receive_table VALUES (?, ?, ?)"
-        self.exmdb.execute(stmt, ("", PrivateFIDs.INBOX, ntNow))
-        self.exmdb.execute(stmt, ("IPC", PrivateFIDs.ROOT, ntNow))
-        self.exmdb.execute(stmt, ("IPM", PrivateFIDs.INBOX, ntNow))
-        self.exmdb.execute(stmt, ("REPORT.IPM", PrivateFIDs.INBOX, ntNow))
-        self.createGenericFolder(PrivateFIDs.ROOT, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.IPMSUBTREE, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.INBOX, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.DRAFT, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.OUTBOX, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.SENT_ITEMS, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.DELETED_ITEMS, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.CONTACTS, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.CALENDAR, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.JOURNAL, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.NOTES, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.TASKS, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.QUICKCONTACTS, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.IMCONTACTLIST, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.GALCONTACTS, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.JUNK, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.CONVERSATION_ACTION_SETTINGS, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.DEFERRED_ACTION, self.user.ID)
-        self.createSearchFolder(PrivateFIDs.SPOOLER_QUEUE, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.COMMON_VIEWS, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.SCHEDULE, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.FINDER, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.VIEWS, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.SHORTCUTS, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.SYNC_ISSUES, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.CONFLICTS, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.LOCAL_FAILURES, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.SERVER_FAILURES, self.user.ID)
-        self.createGenericFolder(PrivateFIDs.LOCAL_FREEBUSY, self.user.ID)
-        self.exmdb.execute("INSERT INTO configurations VALUES (?, ?)", (ConfigIDs.MAILBOX_GUID, str(GUID.random())))
-        self.exmdb.commit()
-        self.exmdb.close()
-        self.exmdb = None
-
-    def createMidb(self):
-        """Create midb SQLite database for user.
-
-        Database is placed under <homedir>/exmdb/midb.sqlite3.
-        """
-        if self.mkext("gromox-mkmidb", self.user.username):
-            return
-        dbPath = os.path.join(self.user.maildir, "exmdb", "midb.sqlite3")
-        shutil.copy("res/midb.sqlite3", dbPath)
-        DB = sqlite3.connect(dbPath)
-        DB.execute("INSERT INTO configurations VALUES (1, ?)", (self.user.username,))
-        DB.commit()
-        DB.close()
-
+        """Run store creation and set the default portrait."""
+        super().run()
+        if self.success:
+            setDefaultPortrait(self.obj)
 
 
 def isLoopback(host):
@@ -619,7 +552,7 @@ def tryRemoveUser(userID, deleteFiles=False, deleteChatUser=True, attempts=3, st
         return False
     maildir = user.maildir.rstrip("/") if user.status != Users.CONTACT else ""
     hostname = user.homeserver.hostname if user.homeserver is not None else None
-    trash = f"{maildir}@deleting"  # Cannot collide with paths from createPath, which splits names at '@'
+    trash = f"{maildir}@deleting"  # Cannot collide with the directory of another user, as names are split at '@'
     moved = False
     try:
         if maildir:
