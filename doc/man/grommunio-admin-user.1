@@ -86,7 +86,9 @@ Create a new user
 Manage delegate permission
 .TP
 \f[CR]delete\f[R]
-Delete user
+Delete user.
+If the mailbox is in use or its server cannot be reached, the user is
+marked as deleted and a background task completes the deletion.
 .TP
 \f[CR]devices\f[R]
 User mobile device management

@@ -49,7 +49,9 @@ Commands
 ``delegate``
    Manage delegate permission
 ``delete``
-   Delete user
+   Delete user. If the mailbox is in use or its server cannot be reached,
+   the user is marked as deleted and a background task completes the
+   deletion.
 ``devices``
    User mobile device management
 ``list``

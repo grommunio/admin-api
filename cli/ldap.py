@@ -430,8 +430,8 @@ def cliLdapCheck(args):
                     continue
                 deleted += 1
                 if task is not None:
-                    cli.print(cli.col("Mailbox store of {} still in use, user marked as deleted. "
-                                      "Deletion continues in background task #{}.".format(username, task.ID), "yellow"))
+                    cli.print(cli.col("{}: {}, user marked as deleted. Deletion continues in background task #{}."
+                                      .format(username, task.message, task.ID), "yellow"))
             cli.print("Deleted {} user{}".format(deleted, "" if deleted == 1 else "s"))
             return 0 if deleted == len(users) else 1
     return ERR_NO_USER

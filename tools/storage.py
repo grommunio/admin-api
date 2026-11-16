@@ -459,86 +459,120 @@ def unloadStore(maildir, hostname=None, attempts=3, delay=1):
 
 
 class StoreInUseError(Exception):
-    """The mailbox store of a user cannot be unloaded and the deletion cannot be deferred."""
+    """A mailbox store is in use or its server does not answer.
 
-
-def _removeSkeleton(path):
-    """Remove `path` if it only contains empty directories.
-
-    exmdb recreates <maildir>/exmdb when trying to open a store whose directory
-    has been moved away.
+    The `touched` attribute tells whether the server may have removed the store or parts of it.
     """
-    try:
-        for root, dirs, files in os.walk(path, topdown=False):
-            if files:
-                return False
-            os.rmdir(root)
-    except OSError:
-        return not os.path.exists(path)
-    return True
+
+    def __init__(self, message, touched=False):
+        super().__init__(message)
+        self.touched = touched
 
 
-def _restoreTrash(maildir, trash):
-    """Move a mailbox directory back from the trash location."""
-    if os.path.exists(maildir) and not _removeSkeleton(maildir):
-        raise OSError(f"Cannot restore '{trash}': '{maildir}' exists")
-    os.rename(trash, maildir)
+def removeStore(path, hostname=None, private=True, attempts=1, lag=None):
+    """Have a mailbox server remove a store.
 
+    The server only removes the store of a user or domain that is marked as deleted, and only while no client
+    holds it. midb is asked to release the store of a user first.
 
-def _recoverTrash(maildir, trash):
-    """Handle a trash directory left over from an interrupted deletion.
+    Parameters
+    ----------
+    path : str
+        Directory of the store, as stored in the database
+    hostname : str, optional
+        Name of the homeserver. The default is None, using the configured exmdbHost.
+    private : bool, optional
+        Whether it is the store of a user, not the public store of a domain. The default is True.
+    attempts : int, optional
+        Number of attempts while the store is in use. The default is 1.
+    lag : Iterator, optional
+        Seconds to wait while the server does not know yet that the user or domain is marked as deleted.
+        The default is None, waiting up to 3 seconds.
 
-    If the mailbox directory is missing, the deletion of this user was interrupted
-    and the directory is moved back. Otherwise the trash belongs to an earlier
-    user with the same path and is moved aside.
+    Raises
+    ------
+    StoreInUseError
+        The store is in use or the server does not answer, the removal can be tried again later
+    StoreError
+        The store cannot be removed
     """
-    if not os.path.exists(maildir) or _removeSkeleton(maildir):
-        os.rename(trash, maildir)
+    exmdb = _exmdb()
+    queries = exmdb.ExmdbQueries
+    host = hostname or exmdb.host
+    lag = iter(_lagDelays) if lag is None else lag
+    attempt, repaired = 1, False
+    while True:
+        if private:  # midb does not load public stores
+            midbUnload(path, hostname)
+        try:
+            result = _storeRequest(exmdb, "deleteStore", host, path, private, lag,
+                                   (queries.EC_ACCESS_DENIED, queries.EC_NOT_FOUND))
+        except _NoAnswer as err:
+            raise StoreInUseError(str(err), err.sent)
+        if result == queries.EC_BUSY and attempt < attempts:
+            attempt += 1
+            time.sleep(1)
+        elif result == queries.EC_STORAGE_ACCESS_DENIED and not repaired and repairPermissions(path):
+            repaired = True
+        else:
+            break
+    if result == queries.EC_SUCCESS:
         return
-    stale = f"{trash}.{int(time.time())}"
-    counter = 0
-    while os.path.exists(stale):
-        counter += 1
-        stale = f"{trash}.{int(time.time())}~{counter}"
-    logger.warning(f"Moving stale '{trash}' to '{stale}'")
-    os.rename(trash, stale)
+    if result == queries.EC_BUSY:
+        raise StoreInUseError("Mailbox store is in use")
+    if result == queries.EC_WARN_WITH_ERRORS:
+        raise StoreInUseError(f"mailbox server {host} could not remove all files of '{path}'", True)
+    if result == queries.EC_NOT_SUPPORTED:
+        raise StoreError(_notOffered.format(host), 503)
+    if result == queries.EC_STORAGE_ACCESS_DENIED:
+        raise StoreError(_notWritable.format(host, path))
+    if result in (queries.EC_INVALID_PARAM, queries.EC_ACCESS_DENIED):
+        raise StoreError(f"mailbox server {host} refused to remove '{path}', see the gromox log there")
+    raise StoreError(f"mailbox server {host} did not remove '{path}': {ExchangeErrors.lookup(result, hex(result))}")
 
 
 def tryRemoveUser(userID, deleteFiles=False, deleteChatUser=True, attempts=3, status=None, check=None):
-    """Delete a user if its mailbox store can be unloaded.
+    """Delete a user if its mailbox store can be unloaded or removed.
 
     The store must be unloaded while the user still exists: exmdb only accepts
     connections for directories found in the `users` table, and gromox clients
     cannot release their hold on a store (notification subscriptions) once the
     user is gone, pinning it until gromox-http is restarted.
 
-    Before removing the files, the directory is moved away and the store
-    unloaded again, so that a client reopening the store in the meantime does
-    not leave exmdb serving a deleted mailbox at a path that may be reused.
-    Once moved, the store cannot be reopened as its database file is missing.
+    To remove the files, the mailbox server is asked to remove the store, see
+    removeStore. The user is deleted afterwards and stays marked as deleted if
+    that fails, so that the deletion can be repeated.
 
     The user row is locked for the duration, serializing concurrent deletions.
+    This includes the time the server needs to remove the files.
 
     Parameters
     ----------
     userID : int
         ID of the user to delete
     deleteFiles : bool, optional
-        Whether to remove the mailbox directory. The default is False.
+        Whether to remove the mailbox store. The default is False.
     deleteChatUser : bool, optional
         Whether to permanently delete the chat user. The default is True.
     attempts : int, optional
-        Number of unload attempts. The default is 3.
+        Number of attempts while the store is in use. The default is 3.
     status : int, optional
         Only delete the user if it has this status. The default is None.
     check : callable, optional
         Called after locking the user, the user is only deleted if it returns True. The default is None.
 
+    Raises
+    ------
+    StoreInUseError
+        The store is in use, its server does not answer or the user could not be deleted after its store was removed
+    StoreError
+        The store cannot be removed
+
     Returns
     -------
     bool
-        True if the user was deleted (or does not exist anymore), False if the store is still in use
-        or the user does not have the requested status.
+        True if the user was deleted or does not exist anymore, False if the user does not have the requested
+        status or is not marked as deleted although its store is to be removed.
     """
     from orm import DB
     from orm.users import Users
@@ -550,104 +584,185 @@ def tryRemoveUser(userID, deleteFiles=False, deleteChatUser=True, attempts=3, st
     if status is not None and user.status != status or check is not None and not check():
         DB.session.rollback()
         return False
-    maildir = user.maildir.rstrip("/") if user.status != Users.CONTACT else ""
+    # The superuser is never deleted, so its store stays
+    maildir = user.maildir if user.status != Users.CONTACT and user.ID != 0 else ""
     hostname = user.homeserver.hostname if user.homeserver is not None else None
-    trash = f"{maildir}@deleting"  # Cannot collide with the directory of another user, as names are split at '@'
-    moved = False
+    removed = False
     try:
-        if maildir:
-            if os.path.isdir(trash):
-                _recoverTrash(maildir, trash)
-            if not unloadStore(maildir, hostname, attempts):
+        if maildir and deleteFiles:
+            if user.status != Users.DELETED:
                 DB.session.rollback()
                 return False
-            if deleteFiles and os.path.isdir(maildir):
-                try:
-                    os.rename(maildir, trash)
-                    moved = True
-                except OSError as err:
-                    logger.warning(f"Could not move '{maildir}' for removal: {err}")
-                if moved and not unloadStore(maildir, hostname, 1):
-                    _restoreTrash(maildir, trash)
-                    DB.session.rollback()
-                    return False
+            removeStore(maildir, hostname, attempts=attempts)
+            removed = True
+        elif maildir and not unloadStore(maildir, hostname, attempts):
+            raise StoreInUseError("Mailbox store is in use")
         user.delete(deleteChatUser)
         DB.session.commit()
-    except Exception:
+    except Exception as err:
         DB.session.rollback()
-        if moved:
-            _restoreTrash(maildir, trash)
+        if removed:
+            reason = str(err).partition("\n")[0] or type(err).__name__  # Without the statement of a database error
+            raise StoreInUseError(f"the mailbox store was removed, but the user could not be deleted: {reason}", True)
         raise
-    if moved:
-        shutil.rmtree(trash, ignore_errors=True)
-        _removeSkeleton(maildir)
-    elif deleteFiles and maildir:
-        shutil.rmtree(maildir, ignore_errors=True)
     return True
+
+
+def _markDeleted(userID):
+    """Mark a user with a mailbox store as deleted, return the previous status or None if it was not changed."""
+    from orm import DB
+    from orm.users import Users
+    DB.session.rollback()
+    user = Users.query.filter(Users.ID == userID).with_for_update().populate_existing().first()
+    previous = None
+    if user is not None and user.ID != 0 and user.maildir and user.status not in (Users.DELETED, Users.CONTACT):
+        try:
+            _exmdb()  # Fail before the user is changed
+        except StoreError:
+            DB.session.rollback()
+            raise
+        previous = user.status
+        user.status = Users.DELETED
+    DB.session.commit()
+    return previous
+
+
+def _restoreStatus(userID, status):
+    """Take back the mark set by _markDeleted, unless the status was changed in the meantime."""
+    from orm import DB
+    from orm.users import Users
+    if status is None:
+        return
+    DB.session.rollback()
+    user = Users.query.filter(Users.ID == userID).with_for_update().populate_existing().first()
+    if user is not None and user.status == Users.DELETED:
+        # Not through status, which asks the mailbox server and checks the license
+        user.addressStatus = user.addressStatus & ~Users.USER_MASK | status
+    DB.session.commit()
 
 
 def removeUser(userID, deleteFiles=False, deleteChatUser=True, attempts=3, permission=None):
     """Delete a user, deferring the deletion while its mailbox store is in use.
 
-    If the store cannot be unloaded, the user is marked as deleted, which stops
-    logins and mail delivery, and a background task completes the deletion
-    once the clients have released the store.
+    If the store cannot be unloaded or removed, the user is marked
+    as deleted, which stops logins and mail delivery, and a background task
+    completes the deletion once the clients have released the store or its
+    server answers again.
+
+    If the store is to be removed, the user is marked as deleted beforehand,
+    because the mailbox server only removes the stores of deleted users. The
+    mark is taken back if the server refuses, or if the store is intact and
+    the deletion cannot be deferred.
 
     Parameters
     ----------
     userID : int
         ID of the user to delete
     deleteFiles : bool, optional
-        Whether to remove the mailbox directory. The default is False.
+        Whether to remove the mailbox store. The default is False.
     deleteChatUser : bool, optional
         Whether to permanently delete the chat user. The default is True.
     attempts : int, optional
-        Number of unload attempts. The default is 3.
+        Number of attempts while the store is in use. The default is 3.
     permission : PermissionBase, optional
         Permission required to access the background task. The default is None.
 
     Raises
     ------
     StoreInUseError
-        The store is in use and no background task can be created.
+        The store is in use or its server does not answer, and no background task can be created.
+    StoreError
+        The store cannot be removed, or the user was changed while it was being deleted
 
     Returns
     -------
     tools.tasq.Task
-        Background task completing the deletion, or None if the user was deleted.
+        Background task completing the deletion with the reason as message, or None if the user was deleted.
     """
-    if tryRemoveUser(userID, deleteFiles, deleteChatUser, attempts):
-        return None
+    def notDeferred():
+        if inUse.touched:
+            return StoreInUseError(f"{inUse}, user remains marked as deleted, delete it again", True)
+        return StoreInUseError(f"{inUse}, try again later")
+
+    previous = _markDeleted(userID) if deleteFiles else None
+    try:
+        if tryRemoveUser(userID, deleteFiles, deleteChatUser, attempts):
+            return None
+    except StoreInUseError as err:
+        inUse = err
+    except Exception:
+        _restoreStatus(userID, previous)
+        raise
+    else:
+        raise StoreError("the user was changed while it was being deleted", 409)
     from orm import DB
     from orm.users import Users
     from services import Service
     from .tasq import TasQServer, Worker
-    if Config["tasq"].get("disabled", False) or not TasQServer.online():
-        raise StoreInUseError("Mailbox store is in use, try again later")
-    DB.session.rollback()
-    user = Users.query.filter(Users.ID == userID).with_for_update().first()
-    if user is None:
-        DB.session.rollback()
-        return None
-    cancelled = TasQServer.cancelUserDeletion(userID, "Superseded by a new deletion")
     try:
-        chatActive = any(params.get("chatActive") for params in cancelled) or user.chat
-    except Exception:
-        chatActive = False
-    chatUser = GenericObject(chatID=user.chatID)
-    user.status = Users.DELETED  # Committed together with the task
-    try:
-        task = TasQServer.create("delUser", dict(userID=userID, deleteFiles=deleteFiles, deleteChatUser=deleteChatUser,
-                                                 chatActive=chatActive,
-                                                 notBefore=time.time()+Worker._deleteUserRetryDelays[0]),
-                                 permission=permission, inline=False)
-    except Exception:
+        if Config["tasq"].get("disabled", False) or not TasQServer.online():
+            raise notDeferred()
         DB.session.rollback()
+        user = Users.query.filter(Users.ID == userID).with_for_update().first()
+        if user is None:
+            DB.session.rollback()
+            return None
+        cancelled = TasQServer.cancelUserDeletion(userID, "Superseded by a new deletion")
+        try:
+            chatActive = any(params.get("chatActive") for params in cancelled) or user.chat
+        except Exception:
+            chatActive = False
+        chatUser = GenericObject(chatID=user.chatID)
+        user.status = Users.DELETED  # Committed together with the task
+        params = dict(userID=userID, deleteFiles=deleteFiles, deleteChatUser=deleteChatUser, chatActive=chatActive,
+                      notBefore=time.time()+Worker._deleteUserRetryDelays[0])
+        task = TasQServer.create("delUser", params, permission=permission, inline=False)
+        if task.ID <= 0:
+            raise notDeferred()
+    except BaseException:
+        # Nothing completes the deletion, so a user whose store is intact must not stay marked as deleted
+        DB.session.rollback()
+        if not inUse.touched:
+            _restoreStatus(userID, previous)
         raise
-    if task.ID <= 0:
-        DB.session.rollback()
-        raise StoreInUseError("Mailbox store is in use, try again later")
+    task.message = str(inUse)
     if chatActive:
         with Service("chat", errors=Service.SUPPRESS_ALL) as chat:
             chat.activateUser(chatUser, False)
     return task
+
+
+def requireStore(user):
+    """Check that the mailbox store of a user marked as deleted still exists.
+
+    A deletion that was not completed may have removed it. The store properties are requested, which fails
+    with a dispatch error if the store cannot be opened.
+
+    Parameters
+    ----------
+    user : orm.users.Users
+        User to restore, nothing is asked if it has no store
+
+    Raises
+    ------
+    ValueError
+        The server cannot open the store
+    services.ServiceUnavailableError
+        The server could not be asked
+    """
+    from services import Service, ServiceUnavailableError
+    if not user.maildir:
+        return
+    exmdb = Service("exmdb").service()
+    try:
+        host = user.homeserver.hostname if user.homeserver is not None else exmdb.host
+        exmdb.ExmdbQueries(host, exmdb.port, user.maildir, True).getAllStoreProperties(user.maildir)
+    except ServiceUnavailableError as err:
+        reason = err.args[0]
+    except exmdb.ExmdbError as err:
+        if getattr(err, "code", None) == ExmdbCodes.DISPATCH_ERROR:
+            raise ValueError(f"{host} cannot open the mailbox store of the user, it may have been removed")
+        reason = f"exmdb on {host} port {exmdb.port} is not available: {err}"
+    else:
+        return
+    raise ServiceUnavailableError("Mailbox store cannot be checked: "+reason)

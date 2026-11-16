@@ -21,7 +21,7 @@ from tools.constants import PropTags, PropTypes, ExchangeErrors, PrivateFIDs, Pe
 from tools.misc import loadPSO
 from tools.permissions import SystemAdminPermission, DomainAdminPermission, DomainAdminROPermission
 from tools.rop import nxTime, makeEidEx
-from tools.storage import StoreInUseError, removeUser
+from tools.storage import StoreError, StoreInUseError, removeUser
 from tools.deviceutils import retrieve_lastconnecttime
 
 import json
@@ -148,11 +148,13 @@ def deleteUser(user, deleteChatUser):
                           permission=DomainAdminPermission({"ID": user.domainID, "publicFolders": False}))
     except StoreInUseError as err:
         return jsonify(message="Cannot delete user: "+err.args[0]), 409
+    except StoreError as err:
+        return jsonify(message="Cannot delete user: "+str(err)), err.code
     except SQLAlchemyError:
         return jsonify(message="Cannot delete user: Database commit failed."), 500
     if task is not None:
-        return jsonify(message="Mailbox still in use, user marked as deleted. Deletion continues in background task #"
-                       + str(task.ID), taskID=task.ID), 202
+        return jsonify(message="{}, user marked as deleted. Deletion continues in background task #{}"
+                       .format(task.message, task.ID), taskID=task.ID), 202
     return jsonify(message="isded")
 
 

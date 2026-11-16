@@ -337,7 +337,7 @@ def cliUserCreate(args):
 def cliUserDelete(args):
     cli = args._cli
     cli.require("DB")
-    from tools.storage import StoreInUseError, removeUser
+    from tools.storage import StoreError, StoreInUseError, removeUser
     ret, user = _getUser(args)
     if ret:
         return ret
@@ -354,15 +354,15 @@ def cliUserDelete(args):
     else:
         deleteFiles = True
     if user.maildir:
-        cli.print("Unloading store...")
+        cli.print("Removing store..." if deleteFiles else "Unloading store...")
     try:
         task = removeUser(user.ID, deleteFiles, not args.keep_chat)
-    except StoreInUseError as err:
+    except (StoreError, StoreInUseError) as err:
         cli.print(cli.col("Cannot delete user: "+err.args[0], "red"))
         return 1
     if task is not None:
-        cli.print(cli.col("Mailbox store still in use, user marked as deleted. Deletion continues in background task #{}."
-                          .format(task.ID), "yellow"))
+        cli.print(cli.col("{}, user marked as deleted. Deletion continues in background task #{}."
+                          .format(task.message, task.ID), "yellow"))
         return
     cli.print("User deleted.")
 

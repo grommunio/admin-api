@@ -302,7 +302,7 @@ class Worker:
         from orm import DB
         from orm.misc import TasQ
         from orm.users import Users
-        from .storage import tryRemoveUser
+        from .storage import StoreError, StoreInUseError, tryRemoveUser
 
         def active():
             """Check (and lock) the task row, as the deletion may have been cancelled or superseded."""
@@ -334,14 +334,16 @@ class Worker:
                 return "User '{}' was restored".format(username)
 
         userID = task.params["userID"]
-        reason = "Mailbox store in use"
-        cancelled = False
+        reason = "Mailbox store is in use"
+        cancelled = final = False
         try:
             task.message = attempt()
+        except StoreInUseError as err:
+            reason, task.message = str(err), None
         except Exception as err:
             self.log("WARNING", "Failed to delete user #{}: {}".format(userID, repr(err)))
-            reason = type(err).__name__
-            task.message = None
+            reason, task.message = str(err) or type(err).__name__, None
+            final = isinstance(err, StoreError) and err.code == 503  # Not offered, which does not change by itself
         finally:
             DB.session.remove()
         if cancelled:
@@ -349,11 +351,11 @@ class Worker:
         if task.message is not None:
             return
         retry = task.params.get("attempt", 0)
-        if retry >= len(self._deleteUserRetryDelays):
-            raise Exception(reason+", restart gromox-http and delete the user again")
+        if final or retry >= len(self._deleteUserRetryDelays):
+            raise Exception("delete the user again: "+reason)
         task.params["attempt"] = retry+1
-        raise Task.Retry(self._deleteUserRetryDelays[retry], "{}, retry {}/{} scheduled"
-                         .format(reason, retry+1, len(self._deleteUserRetryDelays)))
+        raise Task.Retry(self._deleteUserRetryDelays[retry], "Retry {}/{}: {}"
+                         .format(retry+1, len(self._deleteUserRetryDelays), reason))
 
     cmap = {"control": control, "debug": debug, "delFolder": deleteFolder, "delUser": deleteUser, "ldapSync": ldapSync}
 
