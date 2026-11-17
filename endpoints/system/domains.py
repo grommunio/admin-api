@@ -16,6 +16,7 @@ from services.ldap import LdapService
 
 from tools.permissions import SystemAdminPermission, SystemAdminROPermission
 from tools.permissions import DomainAdminROPermission, OrgAdminPermission, DomainPurgePermission
+from tools.storage import StoreError
 
 from orm import DB
 
@@ -156,7 +157,10 @@ def deleteDomain(domainID):
     checkPermissions(OrgAdminPermission(domain.orgID))
     if request.args.get("purge") == "true":
         checkPermissions(DomainPurgePermission())
-        domain.purge(request.args.get("deleteFiles") == "true")
+        try:
+            domain.purge(request.args.get("deleteFiles") == "true")
+        except StoreError as err:
+            return jsonify(message=str(err)), err.code
         msg = "removed."
     else:
         domain.delete()

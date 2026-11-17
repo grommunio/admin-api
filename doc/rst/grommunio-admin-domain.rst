@@ -44,7 +44,9 @@ Commands
 ``modify``
    Modify domain
 ``purge``
-   Permanently delete domain
+   Permanently delete domain. If a store cannot be removed with
+   ``--files``, the domain is left marked as deleted and the command
+   exits with status 3. It can then be repeated.
 ``query``
    Query domain attributes
 ``recover``

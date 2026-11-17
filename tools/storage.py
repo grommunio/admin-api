@@ -128,7 +128,7 @@ def repairPermissions(path):
     return changed
 
 
-def _exmdb():
+def storeService():
     """Get the exmdb service for store management requests.
 
     Raises
@@ -296,7 +296,7 @@ class StoreSetup:
         """
         if nestedDirs(Config["options"]["userPrefix"], Config["options"]["domainPrefix"]):
             raise StoreError("userPrefix and domainPrefix must not overlap")
-        exmdb = _exmdb()
+        exmdb = storeService()
         host = self.obj.homeserver.hostname if self.obj.homeserver is not None else exmdb.host
         for path in storeCandidates(self.prefix, self.name):
             if len(path) > _maxPathLength:
@@ -372,7 +372,7 @@ def isLoopback(host):
         return host.lower() == "localhost"
 
 
-def midbUnload(maildir, hostname=None):
+def midbUnload(maildir, hostname=None, unreachable=None):
     """Ask midb to drop its cache of a mailbox.
 
     midb keeps a notification subscription on every mailbox it has loaded
@@ -385,6 +385,9 @@ def midbUnload(maildir, hostname=None):
         Mailbox directory
     hostname : str, optional
         Name of the homeserver of the mailbox. The default is None.
+    unreachable : dict, optional
+        Reasons why services could not be asked before, by (host, port). These are not tried again, and
+        the ones that cannot be asked are added. The default is None, trying every service.
 
     Returns
     -------
@@ -396,6 +399,8 @@ def midbUnload(maildir, hostname=None):
     midbHost, midbPort = options.get("midbHost", "::1"), int(options.get("midbPort", 5555))
     hosts = (hostname, midbHost) if hostname and hostname != midbHost else (midbHost,)
     for target in [(host, midbPort) for host in hosts]:
+        if unreachable is not None and target in unreachable:
+            continue
         try:
             with socket.create_connection(target, timeout=2) as sock, sock.makefile("rwb") as conn:
                 banner = conn.readline()
@@ -407,6 +412,8 @@ def midbUnload(maildir, hostname=None):
         except OSError as err:
             reason = str(err)
         logger.debug("midb on {} port {} cannot be asked to unload mailboxes: {}".format(*target, reason))
+        if unreachable is not None:
+            unreachable[target] = reason
     return False
 
 
@@ -469,7 +476,7 @@ class StoreInUseError(Exception):
         self.touched = touched
 
 
-def removeStore(path, hostname=None, private=True, attempts=1, lag=None):
+def removeStore(path, hostname=None, private=True, attempts=1, lag=None, unreachable=None):
     """Have a mailbox server remove a store.
 
     The server only removes the store of a user or domain that is marked as deleted, and only while no client
@@ -488,6 +495,8 @@ def removeStore(path, hostname=None, private=True, attempts=1, lag=None):
     lag : Iterator, optional
         Seconds to wait while the server does not know yet that the user or domain is marked as deleted.
         The default is None, waiting up to 3 seconds.
+    unreachable : dict, optional
+        See midbUnload. The default is None.
 
     Raises
     ------
@@ -496,18 +505,22 @@ def removeStore(path, hostname=None, private=True, attempts=1, lag=None):
     StoreError
         The store cannot be removed
     """
-    exmdb = _exmdb()
+    exmdb = storeService()
     queries = exmdb.ExmdbQueries
     host = hostname or exmdb.host
+    if unreachable is not None and (host, exmdb.port) in unreachable:
+        raise StoreInUseError(unreachable[host, exmdb.port])
     lag = iter(_lagDelays) if lag is None else lag
     attempt, repaired = 1, False
     while True:
         if private:  # midb does not load public stores
-            midbUnload(path, hostname)
+            midbUnload(path, hostname, unreachable)
         try:
             result = _storeRequest(exmdb, "deleteStore", host, path, private, lag,
                                    (queries.EC_ACCESS_DENIED, queries.EC_NOT_FOUND))
         except _NoAnswer as err:
+            if unreachable is not None and not err.sent:
+                unreachable[host, exmdb.port] = str(err)
             raise StoreInUseError(str(err), err.sent)
         if result == queries.EC_BUSY and attempt < attempts:
             attempt += 1
@@ -529,6 +542,48 @@ def removeStore(path, hostname=None, private=True, attempts=1, lag=None):
     if result in (queries.EC_INVALID_PARAM, queries.EC_ACCESS_DENIED):
         raise StoreError(f"mailbox server {host} refused to remove '{path}', see the gromox log there")
     raise StoreError(f"mailbox server {host} did not remove '{path}': {ExchangeErrors.lookup(result, hex(result))}")
+
+
+def removeStores(stores, removed):
+    """Have the mailbox servers remove the stores of a domain that was marked as deleted.
+
+    Each store is tried once. The servers are given time to see the domain as deleted only once, and a
+    server that cannot be reached is not asked again.
+
+    The public store is removed last and only if the stores of all users are gone, so that a domain which is
+    taken back into use still has it.
+
+    Parameters
+    ----------
+    stores : Iterable
+        (path, hostname, private) tuples of the stores, see removeStore
+    removed : callable
+        Called with the path of each store right after it was removed or may have been removed
+
+    Returns
+    -------
+    list
+        (path, reason) tuples of the stores that could not be removed
+    """
+    lag = iter(_lagDelays)
+    unreachable = {}
+    failed = []
+    for path, hostname, private in sorted(stores, key=lambda store: not store[2]):
+        if failed and not private:
+            failed.append((path, "kept until the stores of all users are removed"))
+            continue
+        try:
+            removeStore(path, hostname, private, lag=lag, unreachable=unreachable)
+        except (StoreError, StoreInUseError) as err:
+            logger.warning(f"Could not remove store '{path}': {err}")
+            failed.append((path, str(err)))
+            if not getattr(err, "touched", False):
+                continue
+        except BaseException:  # Interrupted, the server may still carry the request out
+            removed(path)
+            raise
+        removed(path)
+    return failed
 
 
 def tryRemoveUser(userID, deleteFiles=False, deleteChatUser=True, attempts=3, status=None, check=None):
@@ -617,7 +672,7 @@ def _markDeleted(userID):
     previous = None
     if user is not None and user.ID != 0 and user.maildir and user.status not in (Users.DELETED, Users.CONTACT):
         try:
-            _exmdb()  # Fail before the user is changed
+            storeService()  # Fail before the user is changed
         except StoreError:
             DB.session.rollback()
             raise

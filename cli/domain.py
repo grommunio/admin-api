@@ -124,6 +124,7 @@ def cliDomainPurge(args):
     cli = args._cli
     cli.require("DB")
     from orm import DB
+    from tools.storage import StoreError
     from .common import domainCandidates
     domains = domainCandidates(args.domainspec).all()
     if len(domains) == 0:
@@ -138,7 +139,11 @@ def cliDomainPurge(args):
                        cli.col(domain.domainname, "red", attrs=["bold"]) +
                        (" and all associated files" if args.files else "")+"? [y/N]: "):
             return 1
-    domain.purge(deleteFiles=args.files, printStatus=True)
+    try:
+        domain.purge(deleteFiles=args.files, printStatus=cli.print)
+    except StoreError as err:
+        cli.print(cli.col(str(err), "red"))
+        return 3
     cli.print("Removing database entries...", end="")
     DB.session.commit()
     cli.print("Done\nDomain removed.")
