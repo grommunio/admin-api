@@ -71,11 +71,11 @@ properties:
       dataPath:
         type: string
         description: Path containing shared resources
-        default: /usr/share/grommunio/common
+        default: /usr/share/grommunio-admin-common
       portrait:
         type: string
         description: File containing default portrait image. Path is relative to `dataPath`.
-        default: admin/api/portrait.jpg
+        default: portrait.jpg
       domainStoreRatio:
         type: integer
         description: Mysterious storage factor for `domain.maxSize`
@@ -84,12 +84,12 @@ properties:
         default: 10
       domainPrefix:
         type: string
-        description: Path to store domain home directories in
-        default: /d-data/
+        description: Directory on the mailbox servers in which the stores of domains are created
+        default: /var/lib/gromox/domain/
       userPrefix:
         type: string
-        description: Path to store user home directories in
-        default: /u-data/
+        description: Directory on the mailbox servers in which the stores of users are created. Must not overlap with `domainPrefix`.
+        default: /var/lib/gromox/user/
       ldapTlsVerify:
         type: string
         enum: [auto, always, never]
@@ -104,29 +104,29 @@ properties:
         default: False
       exmdbHost:
         type: string
-        description: Name or IP address of the exmdb service provider
+        description: Name or IP address of the exmdb service used for users and domains without homeserver
         default: '::1'
       exmdbPort:
         type: string
-        description: Port or service name of the exmdb service provider
+        description: Port or service name of the exmdb service of the mailbox servers
         default: '5000'
       midbHost:
         type: string
-        description: Name or IP address of the local midb service, asked to release mailboxes before they are deleted
+        description: Name or IP address of the midb service used for users without homeserver, and as fallback for the others
         default: '::1'
       midbPort:
         type: integer
-        description: Port of the local midb service
+        description: Port of the midb service of the mailbox servers
         default: 5555
       domainStorageLevels:
         type: integer
-        description: Number of sub-directory levels to use for domain storage
+        description: Depth below `domainPrefix` at which `fs clean` expects the domain directories, one more with `serverExplicitMount`
         minimum: 1
         maximum: 5
         default: 1
       userStorageLevels:
         type: integer
-        description: Number of sub-directory levels to use for user storage
+        description: Depth below `userPrefix` at which `fs clean` expects the user directories, one more with `serverExplicitMount`
         minimum: 1
         maximum: 5
         default: 2

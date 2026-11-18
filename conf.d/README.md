@@ -99,13 +99,18 @@ Possible parameters:
 
 ### Options ###
 Further parameters can be set in the `options` object:  
-- `dataPath` (`string`, default: `/usr/share/grommunio/common`): Directory where shared resources used by grommunio modules are stored
-- `portrait` (`string`, default: `admin/api/portrait.jpg`): File containing the default portrait image, relative to `dataPath`
+- `dataPath` (`string`, default: `/usr/share/grommunio-admin-common`): Directory where shared resources used by grommunio modules are stored
+- `portrait` (`string`, default: `portrait.jpg`): File containing the default portrait image, relative to `dataPath`
 - `domainStoreRatio` (`int`, default: `10`): Mysterious storage factor for `domain.maxSize`
-- `domainPrefix` (`string`, default: `/d-data/`): Prefix used for domain exmdb connections
-- `userPrefix` (`string`, default: `/u-data/`): Prefix used for user exmdb connections
-- `exmdbHost` (`string`, default: `::1`): Hostname of the exmdb service provider
-- `exmdbPort` (`string`, default: `5000`): Port of the exmdb service provider
+- `domainPrefix` (`string`, default: `/var/lib/gromox/domain/`): Directory on the mailbox servers in which the stores of domains are created
+- `userPrefix` (`string`, default: `/var/lib/gromox/user/`): Directory on the mailbox servers in which the stores of users are created. Must not overlap with `domainPrefix`
+- `serverExplicitMount` (`boolean`, default: `false`): Create the stores in a subdirectory of the prefix that is named like their homeserver
+- `domainStorageLevels` (`int`, default: `1`): Depth below `domainPrefix` at which `grommunio-admin fs clean` expects the domain directories, one more with `serverExplicitMount`
+- `userStorageLevels` (`int`, default: `2`): Depth below `userPrefix` at which `grommunio-admin fs clean` expects the user directories, one more with `serverExplicitMount`
+- `exmdbHost` (`string`, default: `::1`): Host of the exmdb service used for users and domains without homeserver
+- `exmdbPort` (`string`, default: `5000`): Port of the exmdb service of the mailbox servers
+- `midbHost` (`string`, default: `::1`): Host of the midb service used for users without homeserver, and as fallback for the others
+- `midbPort` (`int`, default: `5555`): Port of the midb service of the mailbox servers
 - `fileUid` (`string` or `int`): If set, change ownership of created files to this user
 - `fileGid` (`string` or `int`): If set, change ownership of created files to this group
 - `filePermissions` (`int`): If set, change file permissions of any created files to this bitmask
@@ -114,3 +119,24 @@ Further parameters can be set in the `options` object:
 - `vhosts` (`object`, default: `{}`): Name -> URL mapping of nginx VHost status endpoints
 - `ldapTlsVerify` (`string`, default: `auto`): Verify LDAP server certificates (`ldaps://` and STARTTLS). `auto` follows `TLS_REQCERT` in `/etc/openldap/ldap.conf` (or `/etc/ldap/ldap.conf`) the same way gromox does, i.e. verify unless set to `never` or `allow`. `always` and `never` override it.
 - `ldapCACert` (`string`): CA file used to verify LDAP server certificates. Default is `TLS_CACERT`/`TLS_CACERTDIR` from ldap.conf, else the system trust store.
+
+## Mailbox servers on other hosts ##
+Mailbox stores are created, removed and accessed through the exmdb service of their mailbox server. That is the homeserver of the user or domain, or `options.exmdbHost` if it has none. The API does not have to run on a mailbox server.
+
+Every mailbox server needs:
+- gromox newer than 3.13, which offers the exmdb requests `create_store` and `delete_store`
+- write permission for the `gromox` user in `userPrefix` and `domainPrefix`, with `serverExplicitMount` in their subdirectory named like the server
+
+A mailbox server on another host than the API also needs:
+- `exmdb_listen` in `gromox.cfg` with an address the API host can reach
+- `exmdb_hosts_allow` in `exmdb_provider.cfg` with the address of the API host, IPv4 written as `::ffff:192.0.2.10`
+- `[::1]:5000` and `::1` kept in these two directives, as a configured value replaces the default
+- its `host_id` as `hostname` in the server list, resolvable on the API host
+- optionally the same for midb with `midb_listen` in `gromox.cfg` and `midb_hosts_allow` in `midb.cfg`. Otherwise the deletion of a user may wait until midb releases the mailbox
+
+exmdb and midb do not authenticate clients. Every allowed host has access to all mailboxes.
+
+Limited to the local host:
+- reload of the gromox services after changes to users, aliases and domains. Other servers pick these up when their caches expire
+- `grommunio-admin fs`
+- `grommunio-admin mconf`, control of services, logs and mail queues

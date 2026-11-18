@@ -1055,7 +1055,7 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
-          $ref: '#/components/responses/DatabaseError'
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /system/domains/{domainID}:
     get:
@@ -1145,10 +1145,12 @@ paths:
           $ref: '#/components/responses/InvalidRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: Not all stores could be removed. The domain remains marked as deleted and the purge can be repeated
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
-          $ref: '#/components/responses/DatabaseError'
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /system/domains/{domainID}/storeProps:
     get:
@@ -2524,7 +2526,7 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
-          $ref: '#/components/responses/DatabaseError'
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /domains/{domainID}/users/{userID}:
     get:
@@ -2556,6 +2558,7 @@ paths:
     patch:
       summary: Update user
       operationId: patchUser
+      description: A user marked as deleted can only be restored while its mailbox store exists
       tags:
         - Domain Admin/Users
       security:
@@ -2586,7 +2589,7 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
-          $ref: '#/components/responses/DatabaseError'
+          $ref: '#/components/responses/ServiceUnavailable'
     delete:
       summary: Delete user
       operationId: deleteUser
@@ -2616,7 +2619,7 @@ paths:
         '200':
           description: User deleted
         '202':
-          description: Mailbox store still in use, user marked as deleted and deletion continued in a background task
+          description: Mailbox store in use or not reachable, user marked as deleted and deletion continued in a background task
           content:
             application/json:
               schema:
@@ -2632,11 +2635,11 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Mailbox store in use and the deletion cannot be continued in the background
+          description: Mailbox store in use or not reachable and the deletion cannot be continued in the background
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
-          $ref: '#/components/responses/DatabaseError'
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /domains/{domainID}/users/{userID}/delegates:
     get:
@@ -3252,7 +3255,7 @@ paths:
         - $ref: '#/components/parameters/userID'
       responses:
         '200':
-          description: Out-of-office state returned
+          description: Out-of-office state returned, `startTime` and `endTime` only for a scheduled absence
           content:
             application/json:
               schema:
@@ -4088,7 +4091,7 @@ paths:
                         username:
                           type: string
                   pending:
-                    description: Users whose mailbox store is still in use, marked as deleted and deleted by a background task
+                    description: Users whose mailbox store is in use or not reachable, marked as deleted and deleted by a background task
                     type: array
                     items:
                       type: object
@@ -6687,7 +6690,7 @@ components:
         state:
           type: integer
           enum: [0, 1, 2]
-          description: Out-of-office state (0=Disabled, 1=Enabled, 2=Scheduled)
+          description: Out-of-office state (0=Disabled, 1=Enabled, 2=Scheduled). Scheduled requires `startTime` and `endTime`
         externalAudience:
           type: integer
           enum: [0, 1, 2]

@@ -51,7 +51,8 @@ grommunio Admin API is the central API component of grommunio managing appliance
 
 - `uwsgi` application server with `uwsgi-python3` plugin
 - `MySQL` or `MariaDB` database server as central storage (as used and set up by [gromox](https://github.com/grommunio/gromox))
-- `python3-pyexmdb` for gromox store management (provided by [libexmdbpp](https://github.com/grommunio/libexmdbpp))
+- [gromox](https://github.com/grommunio/gromox) newer than 3.13 on every [mailbox server](conf.d/README.md#mailbox-servers-on-other-hosts)
+- `python3-pyexmdb` 1.12 or newer for gromox store management (provided by [libexmdbpp](https://github.com/grommunio/libexmdbpp))
 - Recommended: a web server with a working TLS configuration (e.g. `nginx`)
 
 ### Installation
