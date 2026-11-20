@@ -39,6 +39,32 @@ admin-api 1.22 (development)
   admins with the same or fewer permissions can be managed as before, holders
   of system-wide permissions (``SystemAdmin``, ``SystemAdminRO``, wildcard
   parameters) only by a system admin.
+* Login and password change no longer report why LDAP is not available
+* Mailbox stores are created and removed by their mailbox server through
+  exmdb. The API no longer has to run on one. See "Mailbox servers on other
+  hosts" in ``conf.d/README.md`` for what a mailbox server needs.
+* Requires gromox newer than 3.13 on every mailbox server and
+  ``python3-pyexmdb`` 1.12
+* The directories above the mailbox directories have to be writable for the
+  gromox user. The API gives those below ``userPrefix`` and ``domainPrefix``
+  the group ``fileGid`` and group write permission where it can. The two
+  prefixes themselves are never changed. ``fileUid`` and ``filePermissions``
+  are no longer applied to stores.
+* ``userPrefix`` and ``domainPrefix`` must not overlap
+* Do not create a user if its mailbox store cannot be created
+* Users with a display type other than user, room or equipment can only be
+  created without mailbox
+* Complete the deletion of a user in a background task if its mailbox server
+  cannot be reached
+* Restore a user marked as deleted only if its store still exists
+* Purging a domain with its files fails with 409 if a store cannot be
+  removed, and can be repeated
+* Read and write out-of-office settings through exmdb
+* Store the default portrait of new users as photo in the mailbox store
+* Unload stores from the midb service of their homeserver
+* CLI: ``fs clean`` keeps directories that contain a directory in use. With
+  ``serverExplicitMount`` it looks one level deeper. Lower
+  ``userStorageLevels`` and ``domainStorageLevels`` if they were raised for it.
 
 
 admin-api 1.21 (development)
