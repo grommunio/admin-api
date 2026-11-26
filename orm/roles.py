@@ -43,11 +43,16 @@ class AdminRolePermissionRelation(DataModel, DB.Base):
 
     @property
     def params(self):
-        return json.loads(self._params) if self._params is not None else None
+        p = json.loads(self._params) if self._params is not None else None
+        if p is not None and (type(p) == int or p == "*"):
+            # Convert deprecated domainID entries to objects
+            p = { "ID": p, "publicFolders": True }
+        return p
 
     @params.setter
     def params(self, value):
-        self._params = json.dumps(value, separators=(',', ':'))
+        converted = { "ID": value } if type(value) == int or value == "*" else value
+        self._params = json.dumps(converted, separators=(',', ':'))
 
     def __init__(self, props, role, *args, **kwargs):
         self.role = role

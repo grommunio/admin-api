@@ -17,7 +17,7 @@ from orm import DB
 from services import Service, ServiceUnavailableError
 from tools import audit, formats
 from tools.tasq import TasQServer
-from tools.permissions import OrgAdminPermission
+from tools.permissions import OrgAdminPermission, DomainAdminROPermission
 
 
 @API.route(api.BaseRoute+"/status", methods=["GET"])
@@ -74,8 +74,15 @@ def getProfile():
     perms = user.permissions()
     permittedOrgs = [perm.org for perm in perms if isinstance(perm, OrgAdminPermission)]
     permittedOrgs = [o for o in permittedOrgs if o is not None]
+    publicFolderDomains = [perm.domainID for perm in perms
+                           if (isinstance(perm, DomainAdminROPermission) and perm.publicFolders)]
     capabilities = tuple(user.permissions().capabilities())
-    return jsonify(user=user.fulldesc(exclude={"fetchmail"}), capabilities=capabilities, permittedOrgs=permittedOrgs)
+    return jsonify(
+        user=user.fulldesc(exclude={"fetchmail"}),
+        capabilities=capabilities,
+        permittedOrgs=permittedOrgs,
+        publicFolderDomains=publicFolderDomains
+    )
 
 
 def updatePasswordUnauth(data):

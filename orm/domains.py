@@ -400,7 +400,14 @@ class Domains(DataModel, DB.Base, NotifyTable):
             if createRole and AdminRoles.query.filter(AdminRoles.name == domainAdminRoleName).count() == 0:
                 DB.session.add(AdminRoles({"name": domainAdminRoleName,
                                            "description": "Domain administrator for "+domain.domainname,
-                                           "permissions": [{"permission": "DomainAdmin", "params": domain.ID}]}))
+                                           "permissions": [{
+                                               "permission": "DomainAdmin",
+                                               "params": {
+                                                   "ID": domain.ID,
+                                                   "publicFolders": True
+                                                   }
+                                                }
+                                            ]}))
                 DB.session.commit()
             return domain, 201
         except IntegrityError as err:
