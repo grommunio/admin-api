@@ -18,7 +18,7 @@ from orm import DB
 @API.route(api.BaseRoute+"/domains/<int:domainID>/mlists", methods=["GET"])
 @secure(requireDB=True)
 def mlistListEndpoint(domainID):
-    checkPermissions(DomainAdminROPermission(domainID))
+    checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": False}))
     from orm.mlists import MLists
     return defaultListHandler(MLists, (MLists.domainID == domainID,))
 
@@ -26,7 +26,7 @@ def mlistListEndpoint(domainID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/mlists", methods=["POST"])
 @secure(requireDB=True)
 def createMlist(domainID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     from orm.mlists import MLists
     data = request.get_json(silent=True, cache=True) or {}
     data["domainID"] = domainID
@@ -36,6 +36,7 @@ def createMlist(domainID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/mlists/<int:ID>", methods=["GET", "PATCH", "DELETE"])
 @secure(requireDB=True)
 def mlistObjectEndpoint(domainID, ID):
-    checkPermissions(DomainAdminROPermission(domainID) if request.method == "GET" else DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": False}) if request.method == "GET"
+                     else DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     from orm.mlists import MLists
     return defaultObjectHandler(MLists, ID, "Mailing list", filters=(MLists.domainID == domainID,))

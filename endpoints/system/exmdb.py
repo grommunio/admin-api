@@ -36,7 +36,8 @@ def checkMailboxPermissions(username, write):
     user = Users.query.filter(Users.username == username).first()
     if user is None:
         return jsonify(message="User not found"), 404
-    checkPermissions(DomainAdminPermission(user.domainID) if write else DomainAdminROPermission(user.domainID))
+    checkPermissions(DomainAdminPermission({"ID": user.domainID, "publicFolders": False}) if write
+                     else DomainAdminROPermission({"ID": user.domainID, "publicFolders": False}))
 
 
 @API.route(api.BaseRoute+"/system/exmdb/<string:username>/folders", methods=["GET"])

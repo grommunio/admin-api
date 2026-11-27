@@ -27,13 +27,13 @@ def checkAccess(permission):
 @API.route(api.BaseRoute+"/service/syncPolicy/<username>", methods=["GET"])
 @secure(requireDB=True, requireAuth="optional")
 def getUserSyncPolicy(username):
-    checkAccess(DomainAdminROPermission("*"))
+    checkAccess(DomainAdminROPermission({ "ID": "*", "publicFolders": False }))
     from orm.domains import Domains
     from orm.users import Users
     user = Users.query.filter(Users.username == username).first()
     if user is None:
         return jsonify(data=Config["sync"]["defaultPolicy"])
-    checkAccess(DomainAdminROPermission(user.domainID))
+    checkAccess(DomainAdminROPermission({ "ID": user.domainID, "publicFolders": False }))
     domain = Domains.query.filter(Domains.ID == user.domainID, Domains._syncPolicy != None).first()
     policy = dict(Config["sync"]["defaultPolicy"])
     if domain is not None:
@@ -50,7 +50,7 @@ def getWipeStatus(username):
     user = Users.query.filter(Users.username == username).first()
     if user is None:
         return jsonify(message="User not found"), 404
-    checkAccess(DomainAdminROPermission(user.domainID))
+    checkAccess(DomainAdminROPermission({ "ID": user.domainID, "publicFolders": False }))
     try:
         devices = {device.deviceID: device.status
                    for device in UserDevices.query.filter(UserDevices.userID == user.ID)}
@@ -119,7 +119,7 @@ def getLastConnect(username):
     user = Users.query.filter(Users.username == username).first()
     if user is None:
         return jsonify(message="User not found"), 404
-    checkAccess(DomainAdminROPermission(user.domainID))
+    checkAccess(DomainAdminROPermission({ "ID": user.domainID, "publicFolders": False }))
     requested = request.args["devices"].split(",") if "devices" in request.args else None
     try:
         known_devices = [device.deviceID for device in UserDevices.query.filter(UserDevices.userID == user.ID)]
@@ -140,5 +140,5 @@ def getUserInfo(username):
     user = Users.query.filter(Users.username == username).with_entities(Users.domainID, Users.externID).first()
     if user is None:
         return jsonify(message="User not found"), 404
-    checkAccess(DomainAdminROPermission(user.domainID))
+    checkAccess(DomainAdminROPermission({ "ID": user.domainID, "publicFolders": False }))
     return jsonify(ldap=user.externID is not None)

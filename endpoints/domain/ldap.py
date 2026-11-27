@@ -29,7 +29,7 @@ def _getTarget():
     from orm.domains import Domains
     if "domain" in request.args:
         domainID = int(request.args["domain"])
-        checkPermissions(DomainAdminROPermission(domainID))
+        checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": False}))
         domain = Domains.query.filter(Domains.ID == domainID)\
                         .with_entities(Domains.ID, Domains.orgID, Domains.domainname).first()
         return (domain.orgID, [domain]) if domain else (None, [])
@@ -45,7 +45,7 @@ def _getTarget():
 @secure(requireDB=True, authLevel="user")
 def searchLdap():
     if "domain" in request.args:
-        checkPermissions(DomainAdminROPermission(int(request.args["domain"])))
+        checkPermissions(DomainAdminROPermission({"ID": int(request.args["domain"]), "publicFolders": False}))
     elif "organization" in request.args:
         checkPermissions(OrgAdminPermission(int(request.args["organization"])))
     orgID, domains = _getTarget()
@@ -64,7 +64,7 @@ def ldapDownsync(orgID=None, domainID=None):
     params = {"domainID": domainID} if domainID else {"orgID": orgID} if orgID is not None else {}
     params["lang"] = request.args.get("lang", "")
     params["import"] = request.args.get("import") == "true"
-    permission = DomainAdminROPermission(domainID) if domainID else \
+    permission = DomainAdminROPermission({"ID": domainID, "publicFolders": False}) if domainID else \
         OrgAdminPermission(orgID) if orgID else SystemAdminROPermission()
     task = TasQServer.create("ldapSync", params, permission=permission)
     timeout = float(request.args.get("timeout", 1))
@@ -87,7 +87,7 @@ def ldapDownsyncAll():
 @API.route(api.BaseRoute+"/domains/<int:domainID>/ldap/downsync", methods=["POST"])
 @secure(requireDB=True, authLevel="user")
 def ldapDownsyncDomain(domainID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     return ldapDownsync(domainID=domainID)
 
 
@@ -126,7 +126,7 @@ def importLdapUser():
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/downsync", methods=["PUT"])
 @secure(requireDB=True, authLevel="user")
 def updateLdapUser(domainID, userID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     from orm.users import Users
     user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).first()
     if user is None:
@@ -144,7 +144,7 @@ def checkLdapUsers():
     if orgID is not None:
         Permission = DomainAdminROPermission if readonly else DomainAdminPermission
         for domain in domains:
-            checkPermissions(Permission(domain.ID))
+            checkPermissions(Permission({"ID": domain.ID, "publicFolders": False}))
         domainFilter = (Users.domainID.in_(domain.ID for domain in domains),)
     else:
         checkPermissions(SystemAdminROPermission() if readonly else SystemAdminPermission())
@@ -181,7 +181,8 @@ def checkLdapUsers():
     pending, failed = [], []
     for ID, username, domainID in users:
         try:
-            task = removeUser(ID, deleteMaildirs, attempts=1, permission=DomainAdminPermission(domainID))
+            task = removeUser(ID, deleteMaildirs, attempts=1,
+                              permission=DomainAdminPermission({"ID": domainID, "publicFolders": False}))
             if task is not None:
                 pending.append(dict(ID=ID, username=username, taskID=task.ID))
         except Exception as err:
@@ -199,7 +200,7 @@ def checkLdapUsers():
 def dumpLdapUsers():
     orgID, domains = _getTarget()
     permissions = request.auth["user"].permissions()
-    if not any(DomainAdminROPermission(domain.ID) in permissions for domain in domains):
+    if not any(DomainAdminROPermission({"ID": domain.ID, "publicFolders": False}) in permissions for domain in domains):
         return jsonify(message="Insufficient permissions"), 403
     try:
         with Service("ldap", orgID) as ldap:

@@ -114,7 +114,7 @@ def domainCreate():
 @API.route(api.BaseRoute+"/system/domains/<int:domainID>", methods=["GET"])
 @secure(requireDB=True)
 def getDomain(domainID):
-    checkPermissions(DomainAdminROPermission(domainID))
+    checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": False}))
     from orm.domains import Domains
     return defaultObjectHandler(Domains, domainID, "Domain")
 
@@ -168,7 +168,7 @@ def deleteDomain(domainID):
 @API.route(api.BaseRoute+"/system/domains/<int:domainID>/storeProps", methods=["GET"])
 @secure(requireDB=True)
 def getDomainStoreProps(domainID):
-    checkPermissions(DomainAdminROPermission(domainID))
+    checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": False}))
     from orm.domains import Domains
     domain = Domains.query.filter(Domains.ID == domainID).first()
     if domain is None:

@@ -441,15 +441,15 @@ class DomainAdminROPermission(PermissionBase):
             raise ValueError("Missing DomainAdminPermission domain parameter")
         
         # Convert deprecated params format (int/"*")
+        # For old databases, assume public folder permissions are granted
         if not isinstance(params, dict):
             params = {
-                "ID": params, 
+                "ID": params,
+                "publicFolders": True,
             }
 
         if params["ID"] != "*" and not isinstance(params["ID"], int):
             raise ValueError("DomainAdminPermission parameter must be integer or '*'")
-        if "publicFolders" not in params:
-            params["publicFolders"] = True
         self.__domain = params["ID"]
         self.__publicFolders = params["publicFolders"]
 
@@ -462,15 +462,18 @@ class DomainAdminROPermission(PermissionBase):
             Permission to check for equality
 
         Returns
-        -------
+        --------
         bool
             True if domain IDs match or either is a wildcard domain, False otherwise
         """
-        return "*" in (self.__domain, permission.__domain) or self.__domain == permission.__domain
+        domainMatch = "*" in (self.__domain, permission.domainID) or self.__domain == permission.domainID
+        if permission.publicFolders:
+            return self.__publicFolders and domainMatch
+        return domainMatch
 
     def __repr__(self):
         """Return string representation."""
-        return "DomainAdminROPermission({})".format(repr(self.__domain))
+        return "DomainAdminROPermission({}, {})".format(repr(self.__domain), self.__publicFolders)
 
     @classmethod
     def capabilities(cls):
@@ -533,7 +536,7 @@ class DomainAdminPermission(DomainAdminROPermission):
 
     def __repr__(self):
         """Return string representation."""
-        return "DomainAdminPermission({})".format(repr(self.domainID))
+        return "DomainAdminPermission({}, {})".format(repr(self.__domain), self.__publicFolders)
 
     @classmethod
     def capabilities(cls):
@@ -715,4 +718,3 @@ class DomainPurgePermission(PermissionBase):
             Set containing "DomainPurge" capability.
         """
         return {"DomainPurge"} | super().capabilities()
-

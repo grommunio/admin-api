@@ -66,7 +66,7 @@ def usernames():
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users", methods=["GET"])
 @secure(requireDB=True)
 def getUsers(domainID):
-    checkPermissions(DomainAdminROPermission(domainID))
+    checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": False}))
     return userQuery(domainID)
 
 
@@ -78,7 +78,7 @@ def _linksChat(data):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users", methods=["POST"])
 @secure(requireDB=True, authLevel="user")
 def createUser(domainID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     from orm.users import Users
     data = request.get_json(silent=True) or {}
     data["domainID"] = domainID
@@ -114,7 +114,8 @@ def _loginChanged(user, data):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>", methods=["GET", "PATCH"])
 @secure(requireDB=True, authLevel="user")
 def userObjectEndpoint(domainID, userID):
-    checkPermissions(DomainAdminROPermission(domainID) if request.method == "GET" else DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": False}) if request.method == "GET"
+                     else DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     if request.method == "PATCH" and SystemAdminPermission() not in request.auth["user"].permissions():
         data = request.get_json(silent=True) or {}
         data.pop("homeserver", None)
@@ -134,7 +135,7 @@ def userObjectEndpoint(domainID, userID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>", methods=["DELETE"])
 @secure(requireDB=True)
 def deleteUserEndpoint(domainID, userID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     from orm.users import Users
     user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).first()
     if user is None:
@@ -147,7 +148,7 @@ def deleteUser(user, deleteChatUser):
         return jsonify(message="Cannot delete superuser"), 400
     try:
         task = removeUser(user.ID, request.args.get("deleteFiles") == "true", deleteChatUser,
-                          permission=DomainAdminPermission(user.domainID))
+                          permission=DomainAdminPermission({"ID": user.domainID, "publicFolders": False}))
     except StoreInUseError as err:
         return jsonify(message="Cannot delete user: "+err.args[0]), 409
     except SQLAlchemyError:
@@ -161,7 +162,7 @@ def deleteUser(user, deleteChatUser):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/password", methods=["PUT"])
 @secure(requireDB=True, authLevel="user")
 def setUserPassword(domainID, userID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     from orm.users import Users
     if userID == request.auth["user"].ID:
         return jsonify(message="Cannot reset own password, use '/passwd' endpoint instead"), 400
@@ -206,7 +207,8 @@ def updateUserRoles(domainID, userID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/storeProps", methods=["GET", "DELETE"])
 @secure(requireDB=True)
 def rdUserStoreProps(domainID, userID):
-    checkPermissions(DomainAdminROPermission(domainID) if request.method == "GET" else DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": False}) if request.method == "GET"
+                     else DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     from orm.users import DB, Users
     user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).first()
     if user is None:
@@ -244,7 +246,7 @@ def rdUserStoreProps(domainID, userID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/storeProps", methods=["PATCH"])
 @secure(requireDB=True)
 def setUserStoreProps(domainID, userID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     from orm.users import DB, Users
     user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).first()
     data = request.get_json(silent=True)
@@ -301,7 +303,7 @@ def decodeSyncState(data, username):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/sync", methods=["GET"])
 @secure(requireDB=True)
 def getUserSyncData(domainID, userID):
-    checkPermissions(DomainAdminROPermission(domainID))
+    checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": False}))
     props = ("deviceid", "devicetype", "useragent", "deviceuser", "firstsynctime", "lastupdatetime", "asversion")
     from orm.users import DB, Users, UserDevices
     user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).first()
@@ -339,7 +341,7 @@ def getUserSyncData(domainID, userID):
 
 
 def getUsernamesFromFile(domainID, userID, type):
-    checkPermissions(DomainAdminROPermission(domainID))
+    checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": False}))
     from orm.users import Users
     user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).first()
     if user is None:
@@ -387,7 +389,7 @@ def sendAss(*args, **kwargs):
 
 
 def writeUsernamesToFile(domainID, userID, type):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     data = request.get_json(silent=True)
     if not isinstance(data, list):
         return jsonify(message="Invalid or missing data"), 400
@@ -424,7 +426,7 @@ def setUserSendas(domainID, userID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/sync/<deviceID>", methods=["DELETE"])
 @secure(requireDB=True)
 def removeDevice(domainID, userID, deviceID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     from orm.users import DB, UserDevices, Users
     user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).first()
     if user is None:
@@ -444,7 +446,7 @@ def removeDevice(domainID, userID, deviceID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/sync", methods=["DELETE"])
 @secure(requireDB=True)
 def removeSyncStates(domainID, userID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     from orm.users import Users
     user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).first()
     if user is None:
@@ -460,7 +462,7 @@ def removeSyncStates(domainID, userID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/sync/<deviceID>/resync", methods=["PUT"])
 @secure(requireDB=True)
 def resyncDevice(domainID, userID, deviceID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     from orm.users import Users
     user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).first()
     if user is None:
@@ -476,7 +478,7 @@ def resyncDevice(domainID, userID, deviceID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/sync/<deviceID>/wipe", methods=["POST", "DELETE"])
 @secure(requireDB=True, authLevel="user")
 def setDeviceWipe(domainID, userID, deviceID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     from orm.users import DB, Users, UserDevices, UserDeviceHistory
     if not DB.minVersion(93):
         return jsonify(message="Database schema too old - please update to at least n93"), 503
@@ -511,7 +513,7 @@ def setDeviceWipe(domainID, userID, deviceID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/syncPolicy", methods=["GET"])
 @secure(requireDB=True, requireAuth="optional")
 def getDomainSyncPolicy(domainID):
-    checkPermissions(DomainAdminROPermission(domainID))
+    checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": False}))
     from orm.domains import Domains
     domain = Domains.query.filter(Domains.ID == domainID).first()
     if domain is None:
@@ -526,7 +528,7 @@ def getDomainSyncPolicy(domainID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/storeAccess", methods=["POST", "PATCH"])
 @secure(requireDB=True)
 def setUserStoreAccess(domainID, userID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     from orm.users import Users, DB, UserSecondaryStores
     from sqlalchemy import insert
     user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).first()
@@ -556,7 +558,7 @@ def setUserStoreAccess(domainID, userID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/storeAccess", methods=["PUT"])
 @secure(requireDB=True)
 def setUserStoreAccessMulti(domainID, userID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     from orm.users import Users, DB, UserSecondaryStores
     from sqlalchemy import insert
     user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).first()
@@ -588,7 +590,7 @@ def setUserStoreAccessMulti(domainID, userID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/storeAccess", methods=["GET"])
 @secure(requireDB=True)
 def getUserStoreAccess(domainID, userID):
-    checkPermissions(DomainAdminROPermission(domainID))
+    checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": False}))
     from orm.users import Users
     user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).first()
     if user is None:
@@ -606,7 +608,7 @@ def getUserStoreAccess(domainID, userID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/storeAccess/<username>", methods=["DELETE"])
 @secure(requireDB=True)
 def deleteUserStoreAccess(domainID, userID, username):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     from orm.users import DB, Users, UserSecondaryStores
     user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).first()
     if user is None:
@@ -649,7 +651,7 @@ def getUserOof(domainID, userID):
         if value is not None:
             data[name] = value
 
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     from orm.users import Users
     user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).with_entities(Users.maildir).first()
     if user is None:
@@ -704,7 +706,7 @@ def setUserOof(domainID, userID):
         except Exception as err:
             API.logger.warn(f"Failed to set file permissions: {err}")
 
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     data = request.get_json(silent=True)
     if not data:
         return jsonify(message="Missing or incomplete data"), 400

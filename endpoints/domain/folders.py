@@ -41,7 +41,7 @@ def setPublicFolderMobileSync(exmdb, client, domainname, folderId, value):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/folders", methods=["GET"])
 @secure(requireDB=True)
 def getPublicFoldersList(domainID):
-    checkPermissions(DomainAdminROPermission(domainID))
+    checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": True}))
     from orm.domains import Domains
     domain = Domains.query.filter(Domains.ID == domainID).first()
     if domain is None:
@@ -70,7 +70,7 @@ def getPublicFoldersList(domainID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/folders/tree", methods=["GET"])
 @secure(requireDB=True)
 def getFolderTree(domainID):
-    checkPermissions(DomainAdminROPermission(domainID))
+    checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": True}))
     from orm.domains import Domains
     domain = Domains.query.filter(Domains.ID == domainID).first()
     if domain is None:
@@ -95,7 +95,7 @@ def getFolderTree(domainID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/folders", methods=["POST"])
 @secure(requireDB=True)
 def createPublicFolder(domainID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": True}))
     from orm.domains import Domains
     domain = Domains.query.filter(Domains.ID == domainID).first()
     if domain is None:
@@ -120,7 +120,7 @@ def createPublicFolder(domainID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/folders/<int:folderID>", methods=["GET"])
 @secure(requireDB=True)
 def getPublicFolder(domainID, folderID):
-    checkPermissions(DomainAdminROPermission(domainID))
+    checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": True}))
     from orm.domains import Domains
     domain = Domains.query.filter(Domains.ID == domainID).first()
     if domain is None:
@@ -137,7 +137,7 @@ def getPublicFolder(domainID, folderID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/folders/<int:folderID>", methods=["PATCH"])
 @secure(requireDB=True)
 def updatePublicFolder(domainID, folderID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": True}))
     from orm.domains import Domains
     domain = Domains.query.filter(Domains.ID == domainID).first()
     if domain is None:
@@ -163,13 +163,13 @@ def updatePublicFolder(domainID, folderID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/folders/<int:folderID>", methods=["DELETE"])
 @secure(requireDB=True)
 def deletePublicFolder(domainID, folderID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": True}))
     from orm.domains import Domains
     domain = Domains.query.filter(Domains.ID == domainID).first()
     if domain is None:
         return jsonify(message="Domain not found"), 404
     task = TasQServer.mktask.deleteFolder(domain.homedir, folderID, False, request.args.get("clear") == "true",
-                                          DomainAdminROPermission(domainID), domain.homeserver)
+                                          DomainAdminPermission({"ID": domainID, "publicFolders": True}), domain.homeserver)
     timeout = float(request.args.get("timeout", 1))
     if timeout > 0:
         TasQServer.wait(task.ID, timeout)
@@ -183,7 +183,7 @@ def deletePublicFolder(domainID, folderID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/folders/<int:folderID>/owners", methods=["GET"])
 @secure(requireDB=True)
 def getPublicFolderOwnerList(domainID, folderID):
-    checkPermissions(DomainAdminROPermission(domainID))
+    checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": True}))
     from orm.domains import Domains
     domain = Domains.query.filter(Domains.ID == domainID).first()
     if domain is None:
@@ -199,7 +199,7 @@ def getPublicFolderOwnerList(domainID, folderID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/folders/<int:folderID>/owners", methods=["POST"])
 @secure(requireDB=True)
 def addPublicFolderOwner(domainID, folderID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": True}))
     from orm.domains import Domains
     data = request.get_json(silent=True)
     if data is None or "username" not in data:
@@ -218,7 +218,7 @@ def addPublicFolderOwner(domainID, folderID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/folders/<int:folderID>/owners/<int:memberID>", methods=["PUT"])
 @secure(requireDB=True)
 def updatePublicFolderOwner(domainID, folderID, memberID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": True}))
     from orm.domains import Domains
     domain = Domains.query.filter(Domains.ID == domainID).first()
     if domain is None:
@@ -237,7 +237,7 @@ def updatePublicFolderOwner(domainID, folderID, memberID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/folders/<int:folderID>/owners/<int:memberID>", methods=["DELETE"])
 @secure(requireDB=True)
 def deletePublicFolderOwner(domainID, folderID, memberID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": True}))
     from orm.domains import Domains
     domain = Domains.query.filter(Domains.ID == domainID).first()
     if domain is None:

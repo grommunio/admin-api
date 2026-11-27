@@ -34,7 +34,7 @@ def getAvailableDomains():
 @API.route(api.BaseRoute+"/domains/<int:domainID>/dnsCheck", methods=["GET"])
 @secure(requireDB=True)
 def checkDomainDNS(domainID):
-    checkPermissions(DomainAdminROPermission(domainID))
+    checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": False}))
     from orm.domains import Domains
     domain = Domains.query.filter(Domains.ID == domainID).with_entities(Domains.domainname).first()
     if domain is None:
@@ -48,7 +48,7 @@ def checkDomainDNS(domainID):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/generateDkimKeys", methods=["POST"])
 @secure(requireDB=True)
 def generateDomainDkimKeys(domainID):
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     from orm.domains import Domains
     domain = Domains.query.filter(Domains.ID == domainID).with_entities(Domains.domainname).first()
     if domain is None:
@@ -67,7 +67,7 @@ def getDisabledPlugins(domainID):
     domain = Domains.query.filter(Domains.ID == domainID).first()
     if domain is None:
         return jsonify(message="Domain not found"), 404
-    checkPermissions(DomainAdminROPermission(domain.ID))
+    checkPermissions(DomainAdminROPermission({"ID": domain.ID, "publicFolders": False}))
     from orm.domains import DisabledPlugins
     disabledPlugins = DisabledPlugins.query.filter(DisabledPlugins.domainID == domainID)\
                         .with_entities(DisabledPlugins.plugin).all()
@@ -83,7 +83,7 @@ def setDisabledPlugins(domainID):
     domain = Domains.query.filter(Domains.ID == domainID).first()
     if domain is None:
         return jsonify(message="Domain not found"), 404
-    checkPermissions(DomainAdminPermission(domainID))
+    checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     DisabledPlugins.query.filter(DisabledPlugins.domainID == domainID).delete()
     plugins = request.get_json(silent=True)
 
