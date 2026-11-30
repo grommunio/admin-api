@@ -52,8 +52,17 @@ class _Domains:
 
 
 SA, SARO = SystemAdminPermission, SystemAdminROPermission
-DA, DARO, OA = DomainAdminPermission, DomainAdminROPermission, OrgAdminPermission
+OA = OrgAdminPermission
 RP, DP = ResetPasswdPermission, DomainPurgePermission
+
+
+def DA(ID):
+    return DomainAdminPermission({ "ID": ID, "publicFolders": False })
+
+
+def DARO(ID):
+    return DomainAdminROPermission({ "ID": ID, "publicFolders": False })
+
 
 SYSTEM = ((SA(),), (SARO(),), (DA("*"),), (DARO("*"),), (OA("*"),), (DA(5), SA()), (DA(5), DA("*")))
 

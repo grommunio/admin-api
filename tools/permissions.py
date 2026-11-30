@@ -422,6 +422,7 @@ class DomainAdminROPermission(PermissionBase):
     requesting DomainAdminPermission for a specific domain from a permission with parameter '*' will both return True.
     """
     __publicFolders = True
+    __domain = None
 
     def __init__(self, params):
         """Initialize domain admin permission.
@@ -473,7 +474,7 @@ class DomainAdminROPermission(PermissionBase):
 
     def __repr__(self):
         """Return string representation."""
-        return "DomainAdminROPermission({}, {})".format(repr(self.__domain), self.__publicFolders)
+        return "DomainAdminROPermission({}, {})".format(repr(self.domainID), self.publicFolders)
 
     @classmethod
     def capabilities(cls):
@@ -484,10 +485,7 @@ class DomainAdminROPermission(PermissionBase):
         set
             Set containing "DomainAdmin" capability.
         """
-        caps = {"DomainAdminRead"}
-        if cls.__publicFolders:
-            caps = {"PublicFolders"} | caps
-        return caps | super().capabilities()
+        return {"DomainAdminRead"} | super().capabilities()
 
     @property
     def domainID(self):
@@ -536,7 +534,7 @@ class DomainAdminPermission(DomainAdminROPermission):
 
     def __repr__(self):
         """Return string representation."""
-        return "DomainAdminPermission({}, {})".format(repr(self.__domain), self.__publicFolders)
+        return "DomainAdminPermission({}, {})".format(repr(self.domainID), self.publicFolders)
 
     @classmethod
     def capabilities(cls):

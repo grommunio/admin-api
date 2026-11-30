@@ -54,9 +54,9 @@ class _Domains:
 HOLDERS = {
     "SystemAdmin": SystemAdminPermission(),
     "SystemAdminRO": SystemAdminROPermission(),
-    "DomainAdmin(5)": DomainAdminPermission(5),
-    "DomainAdmin(*)": DomainAdminPermission("*"),
-    "DomainAdminRO(5)": DomainAdminROPermission(5),
+    "DomainAdmin(5)": DomainAdminPermission({ "ID": 5, "publicFolders": False }),
+    "DomainAdmin(*)": DomainAdminPermission({ "ID": "*", "publicFolders": False }),
+    "DomainAdminRO(5)": DomainAdminROPermission({ "ID": 5, "publicFolders": False }),
     "OrgAdmin(1)": OrgAdminPermission(1),
     "OrgAdmin(*)": OrgAdminPermission("*"),
     "ResetPasswd": ResetPasswdPermission(),
@@ -83,9 +83,9 @@ class PermissionMatrix(unittest.TestCase):
         self.assertHolders(ResetPasswdPermission(), {"SystemAdmin", "ResetPasswd"})
 
     def test_reset_passwd_combined(self):
-        permissions = Permissions(DomainAdminPermission(5), OrgAdminPermission(1), DomainPurgePermission())
+        permissions = Permissions(DomainAdminPermission({ "ID": 5, "publicFolders": False }), OrgAdminPermission(1), DomainPurgePermission())
         self.assertNotIn(ResetPasswdPermission(), permissions)
-        self.assertIn(ResetPasswdPermission(), Permissions(DomainAdminPermission(5), ResetPasswdPermission()))
+        self.assertIn(ResetPasswdPermission(), Permissions(DomainAdminPermission({ "ID": 5, "publicFolders": False }), ResetPasswdPermission()))
 
     def test_reset_passwd_domains(self):
         def domains(*permissions):
@@ -94,32 +94,32 @@ class PermissionMatrix(unittest.TestCase):
         for name in ("SystemAdmin", "ResetPasswd", "DomainAdmin(*)", "OrgAdmin(*)"):
             with self.subTest(holder=name):
                 self.assertIsNone(domains(HOLDERS[name]))
-                self.assertIsNone(domains(DomainAdminPermission(5), HOLDERS[name], OrgAdminPermission(1)))
+                self.assertIsNone(domains(DomainAdminPermission({ "ID": 5, "publicFolders": False }), HOLDERS[name], OrgAdminPermission(1)))
         for name in ("SystemAdminRO", "DomainAdminRO(5)", "DomainPurge"):
             with self.subTest(holder=name):
                 self.assertEqual(domains(HOLDERS[name]), set())
-                self.assertEqual(domains(HOLDERS[name], DomainAdminPermission(7)), {7})
+                self.assertEqual(domains(HOLDERS[name], DomainAdminPermission({ "ID": 7, "publicFolders": False })), {7})
         self.assertEqual(domains(), set())
-        self.assertEqual(domains(DomainAdminPermission(5)), {5})
-        self.assertEqual(domains(DomainAdminPermission(5), DomainAdminPermission(7)), {5, 7})
+        self.assertEqual(domains(DomainAdminPermission({ "ID": 5, "publicFolders": False })), {5})
+        self.assertEqual(domains(DomainAdminPermission({ "ID": 5, "publicFolders": False }), DomainAdminPermission({ "ID": 7, "publicFolders": False })), {5, 7})
         self.assertEqual(domains(OrgAdminPermission(1)), {4, 5})
         self.assertEqual(domains(OrgAdminPermission(2)), {6})
         self.assertEqual(domains(OrgAdminPermission(3)), set())  # No domains
-        self.assertEqual(domains(OrgAdminPermission(1), OrgAdminPermission(2), DomainAdminPermission(7)), {4, 5, 6, 7})
+        self.assertEqual(domains(OrgAdminPermission(1), OrgAdminPermission(2), DomainAdminPermission({ "ID": 7, "publicFolders": False })), {4, 5, 6, 7})
 
     def test_any_domain_write(self):
-        self.assertHolders(DomainAdminPermission("*"),
+        self.assertHolders(DomainAdminPermission({ "ID": "*", "publicFolders": False }),
                            {"SystemAdmin", "DomainAdmin(5)", "DomainAdmin(*)", "OrgAdmin(1)", "OrgAdmin(*)"})
 
     def test_domain_write(self):
-        self.assertHolders(DomainAdminPermission(5),
+        self.assertHolders(DomainAdminPermission({ "ID": 5, "publicFolders": False }),
                            {"SystemAdmin", "DomainAdmin(5)", "DomainAdmin(*)", "OrgAdmin(1)", "OrgAdmin(*)"})
-        self.assertHolders(DomainAdminPermission(6), {"SystemAdmin", "DomainAdmin(*)", "OrgAdmin(*)"})
+        self.assertHolders(DomainAdminPermission({ "ID": 6, "publicFolders": False }), {"SystemAdmin", "DomainAdmin(*)", "OrgAdmin(*)"})
 
     def test_domain_read(self):
-        self.assertHolders(DomainAdminROPermission(5), {"SystemAdmin", "SystemAdminRO", "DomainAdmin(5)", "DomainAdmin(*)",
+        self.assertHolders(DomainAdminROPermission({ "ID": 5, "publicFolders": False }), {"SystemAdmin", "SystemAdminRO", "DomainAdmin(5)", "DomainAdmin(*)",
                                                         "DomainAdminRO(5)", "OrgAdmin(1)", "OrgAdmin(*)"})
-        self.assertHolders(DomainAdminROPermission(6), {"SystemAdmin", "SystemAdminRO", "DomainAdmin(*)", "OrgAdmin(*)"})
+        self.assertHolders(DomainAdminROPermission({ "ID": 6, "publicFolders": False }), {"SystemAdmin", "SystemAdminRO", "DomainAdmin(*)", "OrgAdmin(*)"})
 
     def test_org_admin(self):
         self.assertHolders(OrgAdminPermission(1), {"SystemAdmin", "OrgAdmin(1)", "OrgAdmin(*)"})
@@ -129,7 +129,7 @@ class PermissionMatrix(unittest.TestCase):
         self.assertHolders(SystemAdminPermission(), {"SystemAdmin"})
 
     def test_capabilities(self):
-        self.assertEqual(DomainAdminPermission(5).capabilities(), {"DomainAdminRead", "DomainAdminWrite"})
+        self.assertEqual(DomainAdminPermission({ "ID": 5, "publicFolders": False }).capabilities(), {"DomainAdminRead", "DomainAdminWrite"})
         self.assertEqual(OrgAdminPermission(1).capabilities(), {"DomainAdminRead", "DomainAdminWrite", "OrgAdmin"})
         self.assertEqual(ResetPasswdPermission().capabilities(), {"ResetPasswd"})
         self.assertIn("ResetPasswd", SystemAdminPermission().capabilities())
@@ -139,8 +139,8 @@ class PermissionMatrix(unittest.TestCase):
                  types.SimpleNamespace(permission="OrgAdmin", params=2)]
         permissions = Permissions.fromDB(roles)
         self.assertNotIn(ResetPasswdPermission(), permissions)
-        self.assertIn(DomainAdminPermission(6), permissions)
-        self.assertNotIn(DomainAdminPermission(4), permissions)
+        self.assertIn(DomainAdminPermission({ "ID": 6, "publicFolders": False }), permissions)
+        self.assertNotIn(DomainAdminPermission({ "ID": 4, "publicFolders": False }), permissions)
         self.assertNotIn("ResetPasswd", permissions.capabilities())
         roles.append(types.SimpleNamespace(permission="ResetPasswd", params=None))
         self.assertIn(ResetPasswdPermission(), Permissions.fromDB(roles))

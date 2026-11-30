@@ -51,10 +51,10 @@ class _Domains:
 HOLDERS = {
     "SystemAdmin": SystemAdminPermission(),
     "SystemAdminRO": SystemAdminROPermission(),
-    "DomainAdmin(5)": DomainAdminPermission(5),
-    "DomainAdmin(*)": DomainAdminPermission("*"),
-    "DomainAdminRO(5)": DomainAdminROPermission(5),
-    "DomainAdminRO(*)": DomainAdminROPermission("*"),
+    "DomainAdmin(5)": DomainAdminPermission({ "ID": 5, "publicFolders": False }),
+    "DomainAdmin(*)": DomainAdminPermission({ "ID": "*", "publicFolders": False }),
+    "DomainAdminRO(5)": DomainAdminROPermission({ "ID": 5, "publicFolders": False }),
+    "DomainAdminRO(*)": DomainAdminROPermission({ "ID": "*", "publicFolders": False }),
     "OrgAdmin(1)": OrgAdminPermission(1),
     "OrgAdmin(2)": OrgAdminPermission(2),
     "OrgAdmin(*)": OrgAdminPermission("*"),
@@ -82,8 +82,8 @@ class OrgAdminScope(unittest.TestCase):
         self.assertHolders(SystemAdminROPermission(), {"SystemAdmin", "SystemAdminRO"})
 
     def test_system_read_combined(self):
-        permissions = Permissions(OrgAdminPermission(1), OrgAdminPermission("*"), DomainAdminPermission("*"),
-                                  DomainAdminROPermission("*"), DomainPurgePermission())
+        permissions = Permissions(OrgAdminPermission(1), OrgAdminPermission("*"), DomainAdminPermission({ "ID": "*", "publicFolders": False }),
+                                  DomainAdminROPermission({ "ID": "*", "publicFolders": False }), DomainPurgePermission())
         self.assertNotIn(SystemAdminROPermission(), permissions)
         self.assertNotIn(SystemAdminPermission(), permissions)
         self.assertIn(SystemAdminROPermission(), Permissions(OrgAdminPermission(1), SystemAdminROPermission()))
@@ -98,22 +98,22 @@ class OrgAdminScope(unittest.TestCase):
         self.assertHolders(OrgAdminPermission("*"), {"SystemAdmin", "OrgAdmin(1)", "OrgAdmin(2)", "OrgAdmin(*)"})
 
     def test_domain_write(self):
-        self.assertHolders(DomainAdminPermission(5),
+        self.assertHolders(DomainAdminPermission({ "ID": 5, "publicFolders": False }),
                            {"SystemAdmin", "DomainAdmin(5)", "DomainAdmin(*)", "OrgAdmin(1)", "OrgAdmin(*)"})
-        self.assertHolders(DomainAdminPermission(6), {"SystemAdmin", "DomainAdmin(*)", "OrgAdmin(2)", "OrgAdmin(*)"})
-        self.assertHolders(DomainAdminPermission(7), {"SystemAdmin", "DomainAdmin(*)", "OrgAdmin(*)"})
-        self.assertHolders(DomainAdminPermission("*"), {"SystemAdmin", "DomainAdmin(5)", "DomainAdmin(*)", "OrgAdmin(1)",
+        self.assertHolders(DomainAdminPermission({ "ID": 6, "publicFolders": False }), {"SystemAdmin", "DomainAdmin(*)", "OrgAdmin(2)", "OrgAdmin(*)"})
+        self.assertHolders(DomainAdminPermission({ "ID": 7, "publicFolders": False }), {"SystemAdmin", "DomainAdmin(*)", "OrgAdmin(*)"})
+        self.assertHolders(DomainAdminPermission({ "ID": "*", "publicFolders": False }), {"SystemAdmin", "DomainAdmin(5)", "DomainAdmin(*)", "OrgAdmin(1)",
                                                         "OrgAdmin(2)", "OrgAdmin(*)"})
 
     def test_domain_read(self):
-        self.assertHolders(DomainAdminROPermission(5),
+        self.assertHolders(DomainAdminROPermission({ "ID": 5, "publicFolders": False }),
                            {"SystemAdmin", "SystemAdminRO", "DomainAdmin(5)", "DomainAdmin(*)", "DomainAdminRO(5)",
                             "DomainAdminRO(*)", "OrgAdmin(1)", "OrgAdmin(*)"})
-        self.assertHolders(DomainAdminROPermission(6), {"SystemAdmin", "SystemAdminRO", "DomainAdmin(*)", "DomainAdminRO(*)",
+        self.assertHolders(DomainAdminROPermission({ "ID": 6, "publicFolders": False }), {"SystemAdmin", "SystemAdminRO", "DomainAdmin(*)", "DomainAdminRO(*)",
                                                         "OrgAdmin(2)", "OrgAdmin(*)"})
-        self.assertHolders(DomainAdminROPermission(7),
+        self.assertHolders(DomainAdminROPermission({ "ID": 7, "publicFolders": False }),
                            {"SystemAdmin", "SystemAdminRO", "DomainAdmin(*)", "DomainAdminRO(*)", "OrgAdmin(*)"})
-        self.assertHolders(DomainAdminROPermission("*"), set(HOLDERS)-{"DomainPurge"})
+        self.assertHolders(DomainAdminROPermission({ "ID": "*", "publicFolders": False }), set(HOLDERS)-{"DomainPurge"})
 
     def test_capabilities(self):
         for name in ("OrgAdmin(1)", "OrgAdmin(*)"):
@@ -129,9 +129,9 @@ class OrgAdminScope(unittest.TestCase):
                  types.SimpleNamespace(permission="DomainAdmin", params=6)]
         permissions = Permissions.fromDB(roles)
         self.assertNotIn(SystemAdminROPermission(), permissions)
-        self.assertIn(DomainAdminROPermission(4), permissions)
-        self.assertIn(DomainAdminPermission(6), permissions)
-        self.assertNotIn(DomainAdminROPermission(7), permissions)
+        self.assertIn(DomainAdminROPermission({ "ID": 4, "publicFolders": False }), permissions)
+        self.assertIn(DomainAdminPermission({ "ID": 6, "publicFolders": False }), permissions)
+        self.assertNotIn(DomainAdminROPermission({ "ID": 7, "publicFolders": False }), permissions)
         roles.append(types.SimpleNamespace(permission="SystemAdminRO", params=None))
         self.assertIn(SystemAdminROPermission(), Permissions.fromDB(roles))
 
