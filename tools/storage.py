@@ -128,7 +128,7 @@ def repairPermissions(path):
     return changed
 
 
-def storeService():
+def getExmdb():
     """Get the exmdb service for store management requests.
 
     Raises
@@ -296,7 +296,7 @@ class StoreSetup:
         """
         if nestedDirs(Config["options"]["userPrefix"], Config["options"]["domainPrefix"]):
             raise StoreError("userPrefix and domainPrefix must not overlap")
-        exmdb = storeService()
+        exmdb = getExmdb()
         host = self.obj.homeserver.hostname if self.obj.homeserver is not None else exmdb.host
         for path in storeCandidates(self.prefix, self.name):
             if len(path) > _maxPathLength:
@@ -505,7 +505,7 @@ def removeStore(path, hostname=None, private=True, attempts=1, lag=None, unreach
     StoreError
         The store cannot be removed
     """
-    exmdb = storeService()
+    exmdb = getExmdb()
     queries = exmdb.ExmdbQueries
     host = hostname or exmdb.host
     if unreachable is not None and (host, exmdb.port) in unreachable:
@@ -672,7 +672,7 @@ def _markDeleted(userID):
     previous = None
     if user is not None and user.ID != 0 and user.maildir and user.status not in (Users.DELETED, Users.CONTACT):
         try:
-            storeService()  # Fail before the user is changed
+            getExmdb()  # Fail before the user is changed
         except StoreError:
             DB.session.rollback()
             raise
@@ -735,16 +735,16 @@ def removeUser(userID, deleteFiles=False, deleteChatUser=True, attempts=3, permi
         Background task completing the deletion with the reason as message, or None if the user was deleted.
     """
     def notDeferred():
-        if inUse.touched:
-            return StoreInUseError(f"{inUse}, user remains marked as deleted, delete it again", True)
-        return StoreInUseError(f"{inUse}, try again later")
+        if storeInUseError.touched:
+            return StoreInUseError(f"{storeInUseError}, user remains marked as deleted, delete it again", True)
+        return StoreInUseError(f"{storeInUseError}, try again later")
 
     previous = _markDeleted(userID) if deleteFiles else None
     try:
         if tryRemoveUser(userID, deleteFiles, deleteChatUser, attempts):
             return None
     except StoreInUseError as err:
-        inUse = err
+        storeInUseError = err
     except Exception:
         _restoreStatus(userID, previous)
         raise
@@ -757,7 +757,6 @@ def removeUser(userID, deleteFiles=False, deleteChatUser=True, attempts=3, permi
     try:
         if Config["tasq"].get("disabled", False) or not TasQServer.online():
             raise notDeferred()
-        DB.session.rollback()
         user = Users.query.filter(Users.ID == userID).with_for_update().first()
         if user is None:
             DB.session.rollback()
@@ -777,10 +776,10 @@ def removeUser(userID, deleteFiles=False, deleteChatUser=True, attempts=3, permi
     except BaseException:
         # Nothing completes the deletion, so a user whose store is intact must not stay marked as deleted
         DB.session.rollback()
-        if not inUse.touched:
+        if not storeInUseError.touched:
             _restoreStatus(userID, previous)
         raise
-    task.message = str(inUse)
+    task.message = str(storeInUseError)
     if chatActive:
         with Service("chat", errors=Service.SUPPRESS_ALL) as chat:
             chat.activateUser(chatUser, False)
@@ -805,19 +804,18 @@ def requireStore(user):
     services.ServiceUnavailableError
         The server could not be asked
     """
-    from services import Service, ServiceUnavailableError
+    from services import ServiceUnavailableError
     if not user.maildir:
         return
-    exmdb = Service("exmdb").service()
     try:
+        exmdb = getExmdb()
         host = user.homeserver.hostname if user.homeserver is not None else exmdb.host
         exmdb.ExmdbQueries(host, exmdb.port, user.maildir, True).getAllStoreProperties(user.maildir)
+        return
     except ServiceUnavailableError as err:
         reason = err.args[0]
     except exmdb.ExmdbError as err:
         if getattr(err, "code", None) == ExmdbCodes.DISPATCH_ERROR:
             raise ValueError(f"{host} cannot open the mailbox store of the user, it may have been removed")
         reason = f"exmdb on {host} port {exmdb.port} is not available: {err}"
-    else:
-        return
     raise ServiceUnavailableError("Mailbox store cannot be checked: "+reason)

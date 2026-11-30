@@ -328,8 +328,8 @@ class Domains(DataModel, DB.Base, NotifyTable):
         from .users import Users, Aliases, Forwards
         users = Users.query.filter(Users.domainID == self.ID)
         if deleteFiles:
-            from tools.storage import StoreError, removeStores, storeService
-            storeService()  # Fail before the domain is changed
+            from tools.storage import StoreError, removeStores, getExmdb
+            getExmdb()  # Fail before the domain is changed
             self.softDelete()
             DB.session.commit()
             mailboxes = users.filter(Users.maildir != "").all()
