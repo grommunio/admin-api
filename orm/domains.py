@@ -307,7 +307,7 @@ class Domains(DataModel, DB.Base, NotifyTable):
         if "maxUser" not in data:
             return "Missing required property maxUser"
 
-    def delete(self):
+    def softDelete(self):
         from .users import Users
         self.domainStatus = self.DELETED
         Users.query.filter(Users.domainID == self.ID)\
@@ -330,7 +330,7 @@ class Domains(DataModel, DB.Base, NotifyTable):
         if deleteFiles:
             from tools.storage import StoreError, removeStores, storeService
             storeService()  # Fail before the domain is changed
-            self.delete()
+            self.softDelete()
             DB.session.commit()
             mailboxes = users.filter(Users.maildir != "").all()
             stores = [(user.maildir, user.homeserver.hostname if user.homeserver is not None else None, True)

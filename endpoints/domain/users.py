@@ -15,7 +15,8 @@ from .. import defaultDetailQuery, defaultPatch, userQuery
 
 from services import Service
 
-from tools import formats, oof
+from tools import formats
+from tools.oof import Oof
 from tools.config import Config
 from tools.constants import PropTags, PropTypes, ExchangeErrors, PrivateFIDs, Permissions
 from tools.misc import loadPSO
@@ -640,7 +641,7 @@ def getUserOof(domainID, userID):
         return jsonify(message="User has no maildir"), 400
     with Service("exmdb") as exmdb:
         client = exmdb.user(user)
-        return jsonify(oof.fromProps(client.getAutoreplyProperties(0, list(oof.TAGS))))
+        return jsonify(Oof.fromAutoreplyProps(client.getAutoreplyProperties(0, list(Oof.TAGS))))
 
 
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/oof", methods=["PUT"])
@@ -657,7 +658,7 @@ def setUserOof(domainID, userID):
     if not user.maildir:
         return jsonify(message="User has no maildir"), 400
     try:
-        props = oof.toProps(data)
+        props = Oof.toAutoreplyProps(data)
     except ValueError as err:
         return jsonify(message="Invalid data: {}".format(err)), 400
     with Service("exmdb") as exmdb:

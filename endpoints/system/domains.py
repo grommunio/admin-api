@@ -163,7 +163,7 @@ def deleteDomain(domainID):
             return jsonify(message=str(err)), err.code
         msg = "removed."
     else:
-        domain.delete()
+        domain.softDelete()
         msg = "marked as deleted."
     DB.session.commit()
     return jsonify(message="Domain "+msg)
