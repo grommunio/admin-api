@@ -94,7 +94,7 @@ def ldapDownsyncDomain(domainID):
 @API.route(api.BaseRoute+"/domains/ldap/importUser", methods=["POST"])
 @secure(requireDB=True, authLevel="user")
 def importLdapUser():
-    checkPermissions(DomainAdminPermission("*"))
+    checkPermissions(DomainAdminPermission({ "ID": "*", "publicFolders": False }))
     from services.ldap import LdapService
     orgID, domains = _getTarget()
     ldap = Service("ldap", orgID).service()
