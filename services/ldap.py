@@ -567,12 +567,12 @@ class LdapService:
         try:
             response = self._search(self._matchFilters(ID), attributes="all")
         except Exception:
-            return None
+            return None, 503
         if len(response) == 0:
-            return None
+            return None, 400
         if len(response) > 1:
             raise RuntimeError("Multiple entries found - aborting")
-        return response[0].userdata()
+        return response[0].userdata(), 200
 
     def dumpUser(self, ID):
         """Download complete user description.

@@ -152,6 +152,7 @@ class Users(DataModel, DB.Base, NotifyTable):
     addressStatus = Column("address_status", TINYINT, nullable=False, server_default="0")
     privilegeBits = Column("privilege_bits", INTEGER(10, unsigned=True), nullable=False, default=0)
     externID = Column("externid", VARBINARY(64))
+    ldapSyncState = Column("ldap_sync_state", TINYINT, nullable=False, server_default="0")
     chatID = OptionalC(78, "NULL", Column("chat_id", VARCHAR(26)))
     lang = Column("lang", VARCHAR(32), nullable=False, server_default="")
     homeserverID = OptionalC(104, "0", Column("homeserver", TINYINT(unsigned=True), nullable=False, server_default="0"))
@@ -181,6 +182,7 @@ class Users(DataModel, DB.Base, NotifyTable):
     _dictmapping_ = ((Id(), Text("username", flags="patch")),
                      (Id("domainID", flags="init"),
                       {"attr": "ldapID", "flags": "patch"},
+                      Int("ldapSyncState"),
                       Int("status", filter="set", flags="patch")),
                      (Text("lang", match=False, flags="patch"),
                       BoolP("pop3_imap", flags="patch"),
@@ -245,6 +247,10 @@ class Users(DataModel, DB.Base, NotifyTable):
     CONTACT = 5
     USER_MASK = 0x07
     DOMAIN_MASK = 0x30
+
+    SYNC_UNKNOWN = 0
+    SYNC_SUCCESS = 1
+    SYNC_FAILED = 2
 
     _chatUser = None
     _propcache = None
@@ -820,6 +826,8 @@ class Users(DataModel, DB.Base, NotifyTable):
         try:
             user = Users(props)
             user.externID = externID
+            if externID is not None:
+                user.ldapSyncState = Users.SYNC_SUCCESS
         except (InvalidAttributeError, MismatchROError, MissingRequiredAttributeError, ValueError) as err:
             return err.args[0], 400
         displaytype = user.properties.get("displaytypeex", 0)

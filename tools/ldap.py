@@ -4,6 +4,7 @@
 
 import logging
 from orm import DB
+from orm.users import Users
 from services import Service, ServiceUnavailableError
 from sqlalchemy.exc import IntegrityError
 from tools.DataModel import MismatchROError, InvalidAttributeError
@@ -31,26 +32,38 @@ def downsyncUser(user, externID=None):
     int
         HTTP-like result code
     """
+
+    def updateSyncState(user, state):
+        user.ldapSyncState = state
+        DB.session.commit()
+
     userdata = None
+    code = None
     with Service("ldap", user.orgID, errors=Service.SUPPRESS_INOP) as ldap:
-        userdata = ldap.downsyncUser(externID or user.externID, user.properties)
+        userdata, code = ldap.downsyncUser(externID or user.externID, user.properties)
 
     if userdata is None:
-        return "Failed to get user data", 500
+        updateSyncState(user, Users.SYNC_FAILED)
+        if code == 400:
+            user.status = Users.SUSPENDED
+            DB.session.commit()
+        return "Could not connect to LDAP server" if code == 503 else "User is orphaned", code
 
     try:
         try:
             user.fromdict(userdata)
-        except ServiceUnavailableError:
+        except ServiceUnavailableError:  # Even if store fails, continue the ldap sync
             logger.warning(f"Failed to synchronize store of user {user.username} - service unavailable")
         user.externID = externID or user.externID
-        DB.session.commit()
+        updateSyncState(user, Users.SYNC_SUCCESS)
         return "success", 200
     except (InvalidAttributeError, MismatchROError, ValueError) as err:
         DB.session.rollback()
+        updateSyncState(user, Users.SYNC_FAILED)
         return err.args[0], 400
     except IntegrityError as err:
         DB.session.rollback()
+        updateSyncState(user, Users.SYNC_FAILED)
         return err.orig.args[1], 400
 
 
@@ -75,7 +88,7 @@ def downsyncGroup(mlist, externID=None):
     """
     listdata = None
     with Service("ldap", mlist.user.orgID, errors=Service.SUPPRESS_INOP) as ldap:
-        listdata = ldap.downsyncUser(externID or mlist.user.externID, mlist.user.properties)
+        listdata, _ = ldap.downsyncUser(externID or mlist.user.externID, mlist.user.properties)
 
     if listdata is None:
         return "Failed to get group data", 500
@@ -167,7 +180,7 @@ def importContact(candidate, ldap, orgID, syncExisting=False, domains=None, **kw
                               .with_entities(Domains.ID, Domains.domainname)\
                               .order_by(Domains.ID).first()
         if domain is not None:
-            contactData = ldap.downsyncUser(candidate.ID)
+            contactData, _ = ldap.downsyncUser(candidate.ID)
             contactData["domainID"] = domain.ID
             result, code = Users.mkContact(contactData, candidate.ID)
             if code != 201:
@@ -217,7 +230,7 @@ def importUser(candidate, ldap, force=False, lang="", **kwargs):
     defaults.update(DBConf.getFile("grommunio-admin", "defaults-domain-"+str(domain.ID)))
     defaults = defaults.get("user", {})
 
-    userdata = ldap.downsyncUser(candidate.ID)
+    userdata, _ = ldap.downsyncUser(candidate.ID)
     defaults.update(RecursiveDict(userdata))
     defaults["lang"] = lang or defaults.get("lang", "")
     if isinstance(defaults.get("chat"), str):
@@ -257,7 +270,7 @@ def importGroup(candidate, ldap, force=False, syncMembers=False, **kwargs):
         msg = "and is linked to another LDAP object" if xuser.externID else "locally"
         return candidate.type.capitalize()+" already exists "+msg, 400
 
-    listdata = ldap.downsyncUser(candidate.ID)
+    listdata, _ = ldap.downsyncUser(candidate.ID)
     error = MLists.checkCreateParams(listdata)
     if error:
         return error, 400
