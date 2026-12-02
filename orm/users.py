@@ -242,6 +242,7 @@ class Users(DataModel, DB.Base, NotifyTable):
 
     NORMAL = 0
     SUSPENDED = 1
+    ADMIN = 2
     DELETED = 3
     SHARED = 4
     CONTACT = 5
@@ -341,7 +342,7 @@ class Users(DataModel, DB.Base, NotifyTable):
             DataModel.fromdict(self, { "aliases": [] })
             DB.session.flush()
             DataModel.fromdict(self, { "aliases": set([a.aliasname.lower() for a in currentAliases])})
-            
+
         # Deduplicate aliases
         if "aliases" in patches:
             aliases = set([alias.lower() for alias in patches.get("aliases")])
@@ -616,7 +617,7 @@ class Users(DataModel, DB.Base, NotifyTable):
         if self.status and not val and Users.count() >= getLicense().users:
             raise ValueError("License user limit exceeded")
         restored = []
-        if self.status == self.DELETED and val != self.DELETED and self.ID is not None:
+        if self.status in [self.DELETED ,self.ADMIN] and val not in [self.DELETED ,self.ADMIN] and self.ID is not None:
             from tools.storage import requireStore
             from tools.tasq import TasQServer
             Users.query.filter(Users.ID == self.ID).with_for_update().first()  # Same lock order as deletion tasks

@@ -86,7 +86,8 @@ def createUser(domainID):
     if _linksChat(data):
         return jsonify(message="Attribute 'chat' must be a boolean"), 400
     isContact = data.get("status") == Users.CONTACT
-    result, code = Users.mkContact(data) if isContact else Users.create(data)
+    isAdmin = data.get("status") == Users.ADMIN
+    result, code = Users.mkContact(data) if isContact else Users.create(data, maildir=(not isAdmin))
     if code != 201:
         return jsonify(message=result), code
     return jsonify(result.fulldesc()), 201
@@ -144,6 +145,8 @@ def deleteUserEndpoint(domainID, userID):
 def deleteUser(user, deleteChatUser):
     if user.ID == 0:
         return jsonify(message="Cannot delete superuser"), 400
+    if request.auth["user"].ID == user.ID:
+        return jsonify(message="Cannot commit sudoku"), 400
     try:
         task = removeUser(user.ID, request.args.get("deleteFiles") == "true", deleteChatUser,
                           permission=DomainAdminPermission({"ID": user.domainID, "publicFolders": False}))

@@ -205,9 +205,10 @@ def clearAuthCookie(response):
 
 
 def userLoginAllowed(user):
+    from orm.users import Users
     from orm.roles import AdminUserRoleRelation
     return user.ID == 0 or (AdminUserRoleRelation.query.filter(AdminUserRoleRelation.userID == user.ID).count() != 0 and
-                            user.addressStatus == 0)
+                            (user.addressStatus == 0 or user.status == Users.ADMIN))
 
 
 def refreshToken():
@@ -283,7 +284,7 @@ def _validateAccount():
     if error is not None:
         raise AuthenticationError(error)
     user = request.auth["user"]
-    if user.ID != 0 and user.addressStatus != 0:
+    if user.ID != 0 and user.addressStatus not in [Users.NORMAL, Users.ADMIN]:
         raise AccountDeactivated("Account is shared mailbox" if user.addressStatus == Users.SHARED else "Account is deactivated")
 
 

@@ -10,7 +10,7 @@ from tools.deviceutils import retrieve_lastconnecttime
 
 from services import Service
 
-_statusMap = {0: "active", 1: "suspended", 3: "deleted", 4: "shared", 5: "contact"}
+_statusMap = {0: "active", 1: "suspended", 2: "admin", 3: "deleted", 4: "shared", 5: "contact"}
 _statusColor = {0: "green", 1: "yellow", 3: "red", 4: "cyan", 5: "blue"}
 _userAttributes = ("ID", "aliases", "changePassword", "chat", "chatAdmin", "domainID", "forward", "homeserverID", "lang",
                    "ldapID", "maildir", "pop3_imap", "privArchive", "privChat", "privFiles", "privVideo", "privWeb", "privDav",
@@ -679,6 +679,8 @@ def _cliParseStatus(value):
         return Users.NORMAL
     if value == "suspended":
         return Users.SUSPENDED
+    if value == "admin":
+        return Users.ADMIN
     if value == "deleted":
         return Users.DELETED
     if value == "shared":

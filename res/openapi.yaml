@@ -5696,7 +5696,7 @@ components:
       additionalProperties: true
     userStatus:
       type: integer
-      description: User status (0=Normal, 1=Suspended, 3=Deleted, 4=Shared Mailbox, 5=Contact)
+      description: User status (0=Normal, 1=Suspended, 2=Admin, 3=Deleted, 4=Shared Mailbox, 5=Contact)
       enum: [0, 1, 2, 3, 4, 5]
     forward:
       type: object
