@@ -52,28 +52,19 @@ class Orgs(DataModel, DB.Base):
         return value
 
 
-# Introduced in n109
-class OrgParam(DB.Base):
-    __tablename__ = "orgparam"
-
-    orgID = Column("org_id", INTEGER(10, unsigned=True), ForeignKey(Orgs.ID), primary_key=True)
-    key = Column("key", VARCHAR(32), nullable=False, primary_key=True)
-    value = Column("value", VARCHAR(255))
-
-    def __init__(self, orgID, key, value):
-        self.orgID = orgID
-        self.key = key
-        self.value = value
-
+class LdapManager():
     @classmethod
-    def loadLdap(cls, orgID):
+    def loadLdap(cls, orgID=None):
         def _addIfDef(dc, d, sc, s, all=False, type=None):
             def tf(v):
                 return v if type is None else type(v)
             if s in sc:
                 dc[d] = tf(sc[s]) if not all else [tf(v) for v in sc[s].split(",")]
 
-        entries = cls.query.filter(cls.orgID == orgID, cls.key.like("ldap_%")).with_entities(cls.key, cls.value).all()
+        query = cls.query.filter(cls.key.like("ldap_%"))
+        if orgID is not None:
+            query = query.filter(cls.orgID == orgID)
+        entries = query.with_entities(cls.key, cls.value).all()
         if len(entries) == 0:
             return None
         plain = {entry.key: entry.value for entry in entries}
@@ -102,11 +93,11 @@ class OrgParam(DB.Base):
         if "ldap_user_attributes" in plain:
             attr_map_list = [m.strip() for m in plain["ldap_user_attributes"].split(",")]
             config["users"]["attributes"] = {entry.split(" ", 1)[0]: entry.split(" ", 1)[1]
-                                             for entry in attr_map_list if " " in entry}
+                                                for entry in attr_map_list if " " in entry}
         return config
 
     @classmethod
-    def saveLdap(cls, orgID, config):
+    def saveLdap(cls, config, orgID=None):
         def _addIfDef(dc, d, sc, s):
             if s in sc and sc[s] is not None:
                 dc[d] = ",".join(str(x) for x in sc[s]) if isinstance(sc[s], list) else str(sc[s])
@@ -138,19 +129,52 @@ class OrgParam(DB.Base):
             _addIfDef(flat, "ldap_group_filter", config["groups"], "groupfilter")
             _addIfDef(flat, "ldap_group_name", config["groups"], "groupname")
             _addIfDef(flat, "ldap_group_memberof", config["groups"], "groupMemberAttr")
-        cls.query.filter(cls.orgID == orgID).delete(synchronize_session=False)
+        query = cls.query
+        if orgID is not None:
+            query = query.filter(cls.orgID == orgID)
+        query.delete(synchronize_session=False)
         for key, value in flat.items():
-            DB.session.add(OrgParam(orgID, key, value))
+            DB.session.add(cls(key, value, orgID))
         DB.session.commit()
 
     @classmethod
-    def wipeLdap(cls, orgID):
-        cls.query.filter(cls.orgID == orgID, cls.key.like("ldap_%")).delete(synchronize_session=False)
+    def wipeLdap(cls, orgID=None):
+        query = cls.query.filter(cls.key.like("ldap_%"))
+        if orgID is not None:
+            query.filter(cls.orgID == orgID)
+        query.delete(synchronize_session=False)
         DB.session.commit()
+
+
+# Introduced in n109
+class OrgParam(DB.Base, LdapManager):
+    __tablename__ = "orgparam"
+
+    orgID = Column("org_id", INTEGER(10, unsigned=True), ForeignKey(Orgs.ID), primary_key=True)
+    key = Column("key", VARCHAR(32), nullable=False, primary_key=True)
+    value = Column("value", VARCHAR(255))
+
+    def __init__(self, key, value, orgID):
+        self.orgID = orgID
+        self.key = key
+        self.value = value
+
 
     @classmethod
     def ldapOrgs(cls):
         return [entry[0] for entry in cls.query.with_entities(cls.orgID.distinct()).filter(cls.key.like("ldap_%"))]
+
+
+# Introduced in n109
+class DefaultOrgParam(DB.Base, LdapManager):
+    __tablename__ = "default_orgparam"
+
+    key = Column("key", VARCHAR(32), nullable=False, primary_key=True)
+    value = Column("value", VARCHAR(255))
+
+    def __init__(self, key, value, _):  # Empty variable for orgID, which isn't used in this table
+        self.key = key
+        self.value = value
 
 
 class Domains(DataModel, DB.Base, NotifyTable):

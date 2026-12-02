@@ -245,12 +245,8 @@ class LdapService:
         cls.__initialized = True
 
     def __init__(self, orgID=None):
-        from tools import mconf
         self.init()
-        if orgID is None:
-            self._config = mconf.LDAP
-        else:
-            self._config = self._loadOrgConfig(orgID)
+        self._config = self._loadOrgConfig(orgID)
         self._userAttributes = self._checkConfig(self._config)
         self.lock = threading.Lock()
         if self._config.get("disabled"):
@@ -508,8 +504,8 @@ class LdapService:
 
     @classmethod
     def _loadOrgConfig(cls, orgID):
-        from orm.domains import OrgParam
-        config = OrgParam.loadLdap(orgID)
+        from orm.domains import OrgParam, DefaultOrgParam
+        config = OrgParam.loadLdap(orgID) if orgID is not None else DefaultOrgParam.loadLdap()
         if config is None:
             raise InstanceDefault()
         return config

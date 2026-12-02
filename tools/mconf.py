@@ -143,11 +143,19 @@ def loadLdap():
     str
         Error message or None if successful
     """
-    if "ldapPath" not in Config["mconf"]:
-        return "mconf.ldapPath not set"
+
     try:
+        # Backwards compatibility:
+        # If LDAP config is found in ldap_adaptor.cfg, put it into the database
+        mconfConfig = _loadConf(Config["mconf"]["ldapPath"]) if "ldapPath" in Config["mconf"] else {}
+        from orm.domains import DefaultOrgParam
+        databaseConfig = DefaultOrgParam.loadLdap() or {}
+        if bool(mconfConfig) and (not databaseConfig or not databaseConfig["connection"]):
+            DefaultOrgParam.saveLdap(_transformLdap(mconfConfig))
+            databaseConfig = DefaultOrgParam.loadLdap() or {}
+
         global LDAP
-        LDAP = _transformLdap(_loadConf(Config["mconf"]["ldapPath"]))
+        LDAP = _transformLdap(databaseConfig)
     except Exception as err:
         return " - ".join((str(arg) for arg in err.args))
 

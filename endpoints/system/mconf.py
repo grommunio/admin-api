@@ -17,12 +17,15 @@ from tools.permissions import SystemAdminPermission, SystemAdminROPermission
 @API.route(api.BaseRoute+"/system/mconf/ldap", methods=["GET", "DELETE"])
 @secure(requireDB=True, authLevel="user")
 def getLdapConfig():
+    from orm.domains import DefaultOrgParam
     checkPermissions(SystemAdminROPermission() if request.method == "GET" else SystemAdminPermission())
     if request.method == "DELETE":
-        mconf.dumpLdap({})
+        DefaultOrgParam.wipeLdap()
         ServiceHub.load("ldap", force_reload=True)
         return jsonify(message="LDAP deactivated")
-    return jsonify(ldapAvailable=Service.available("ldap"), data=mconf.LDAP)
+
+    databaseConfig = DefaultOrgParam.loadLdap() or {}
+    return jsonify(ldapAvailable=Service.available("ldap"), data=databaseConfig)
 
 
 @API.route(api.BaseRoute+"/system/mconf/ldap", methods=["PUT"])
@@ -39,9 +42,14 @@ def setLdapConfig():
             forced = True
         else:
             return jsonify(message=error), 400
-    error = mconf.dumpLdap(data)
-    if error:
-        return jsonify(message="Configuration updated, but save to disk failed: "+error), 500
+
+    # Update: ldap_adaptor.cfg has been removed, do not manage file anymore.
+
+    # error = mconf.dumpLdap(data)
+    # if error:
+    #     return jsonify(message="Configuration updated, but save to disk failed: "+error), 500
+    from orm.domains import DefaultOrgParam
+    DefaultOrgParam.saveLdap(data)
     ServiceHub.load("ldap", force_reload=True)
     return jsonify(message="Force updated LDAP configuration" if forced else "LDAP configuration updated")
 

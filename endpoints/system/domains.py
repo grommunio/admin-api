@@ -72,7 +72,7 @@ def updateOrgLdapConfig(ID):
         else:
             return jsonify(message=error), 400
     from orm.domains import OrgParam
-    OrgParam.saveLdap(ID, data)
+    OrgParam.saveLdap(data, ID)
     ServiceHub.load("ldap", ID, force_reload=True)
     return jsonify(message="Force updated LDAP configuration" if forced else "LDAP configuration updated")
 
