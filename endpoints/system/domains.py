@@ -86,6 +86,47 @@ def deleteOrgLdapConfig(ID):
     ServiceHub.load("ldap", ID, force_reload=True)
     return jsonify(message="Success.")
 
+
+@API.route(api.BaseRoute+"/system/orgs/<int:ID>/passwordPolicy", methods=["GET"])
+@secure(requireDB=109)
+def getOrgPasswordPolicy(ID):
+    checkPermissions(OrgAdminPermission(ID))
+    from orm.domains import OrgParam
+    return jsonify(data=OrgParam.loadPasswordPolicy(ID))
+
+
+@API.route(api.BaseRoute+"/system/passwordPolicy/effective", methods=["GET"])
+@secure(requireDB=109)
+def getOrgEffectivePasswordPolicy():
+    ID = int(request.args.get("orgID"))
+    checkPermissions(OrgAdminPermission(ID))
+    from orm.domains import OrgParam
+    return jsonify(data=OrgParam.effectivePasswordPolicy(ID))
+
+
+@API.route(api.BaseRoute+"/system/orgs/<int:ID>/passwordPolicy", methods=["PUT"])
+@secure(requireDB=109)
+def updateOrgPasswordPolicy(ID):
+    checkPermissions(OrgAdminPermission(ID))
+    data = request.get_json(silent=True)
+    if data is None:
+        return jsonify(message="Missing configuration"), 400
+    from orm.domains import OrgParam
+    error = OrgParam.validatePasswordPolicy(data)
+    if error:
+        return jsonify(message=error), 400
+    OrgParam.savePasswordPolicy(data, ID)
+    return jsonify(message="Password policy updated")
+
+
+@API.route(api.BaseRoute+"/system/orgs/<int:ID>/passwordPolicy", methods=["DELETE"])
+@secure(requireDB=109)
+def deleteOrgPasswordPolicy(ID):
+    checkPermissions(OrgAdminPermission(ID))
+    from orm.domains import OrgParam
+    OrgParam.wipePasswordPolicy(ID)
+    return jsonify(message="Success.")
+
 ###################################################################################################
 
 @API.route(api.BaseRoute+"/system/domains", methods=["GET"])

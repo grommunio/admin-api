@@ -304,6 +304,8 @@ class Users(DataModel, DB.Base, NotifyTable):
         # Necessary because retrieving domainnames causes the partially created user to be flushed, resulting in DB errors
         self.orgDomains = {d._domainname for d in Domains.query.filter(Domains.orgID == props["domain"].orgID)
                                                                .with_entities(Domains._domainname)}
+        # Set domain before applying props so the password setter can resolve the effective password policy
+        self.domainID = props["domain"].ID
         self.fromdict(props, *args, **kwargs)
         self.addressStatus = (self.addressStatus or 0) | status
 
@@ -417,6 +419,21 @@ class Users(DataModel, DB.Base, NotifyTable):
 
     @password.setter
     def password(self, pw):
+        if DB.minVersion(109):
+            from orm.domains import OrgParam
+            with DB.session.no_autoflush:
+                orgID = Domains.query.filter(Domains.ID == self.domainID).with_entities(Domains.orgID).scalar()
+                policy = OrgParam.effectivePasswordPolicy(orgID)
+            if len(pw) < policy["pc_minLength"]:
+                raise ValueError("Password must be at least {} characters long".format(policy["pc_minLength"]))
+            if policy["pc_requireUppercase"] and not any(c.isupper() for c in pw):
+                raise ValueError("Password must contain at least one uppercase letter")
+            if policy["pc_requireLowercase"] and not any(c.islower() for c in pw):
+                raise ValueError("Password must contain at least one lowercase letter")
+            if policy["pc_requireNumbers"] and not any(c.isdigit() for c in pw):
+                raise ValueError("Password must contain at least one number")
+            if policy["pc_requireSpecialChars"] and all(c.isalnum() for c in pw):
+                raise ValueError("Password must contain at least one special character")
         # On OpenBSD only blowfish is supported
         if sys.platform.startswith("openbsd"):
             _method = crypt.METHOD_BLOWFISH

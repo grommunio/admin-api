@@ -4304,6 +4304,75 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /system/mconf/passwordPolicy:
+    get:
+      summary: Get global password policy
+      operationId: getPasswordPolicy
+      tags:
+        - System Admin/MConf
+        - Password Policy
+      security:
+        - JWTCookie: []
+      responses:
+        '200':
+          description: Global password policy returned (unset options are filled with built-in defaults)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/passwordPolicy'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/DatabaseError'
+    put:
+      summary: Set global password policy
+      operationId: setPasswordPolicy
+      tags:
+        - System Admin/MConf
+        - Password Policy
+      security:
+        - JWTCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/passwordPolicy'
+      responses:
+        '200':
+          description: Password policy updated
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/DatabaseError'
+    delete:
+      summary: Remove global password policy
+      operationId: deletePasswordPolicy
+      tags:
+        - System Admin/MConf
+        - Password Policy
+      security:
+        - JWTCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Password policy removed
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/DatabaseError'
+
   /system/mconf/authmgr:
     get:
       summary: Get the current authmgr configuration
@@ -4356,7 +4425,7 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
     delete:
-      summary: Reset authmgr configuration to default
+      summary: Delete authmgr configuration to default
       operationId: deleteAuthmgr
       tags:
         - System Admin/MConf
@@ -4587,7 +4656,7 @@ paths:
         '503':
           $ref: '#/components/responses/DatabaseError'
     delete:
-      summary: Reset organization specific LDAP configuration
+      summary: Delete organization specific LDAP configuration
       operationId: deleteOrgLDAPConf
       tags:
         - System Admin/Organizations
@@ -4604,6 +4673,112 @@ paths:
           $ref: '#/components/responses/InvalidRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/DatabaseError'
+
+  /system/orgs/{ID}/passwordPolicy:
+    get:
+      summary: Get organization specific password policy
+      operationId: getOrgPasswordPolicy
+      tags:
+        - System Admin/Organizations
+        - Password Policy
+      security:
+        - JWTCookie: []
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: Organization specific password policy returned (empty if the global policy applies)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/passwordPolicy'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/DatabaseError'
+    put:
+      summary: Set organization specific password policy
+      operationId: setOrgPasswordPolicy
+      tags:
+        - System Admin/Organizations
+        - Password Policy
+      security:
+        - JWTCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - $ref: '#/components/parameters/ID'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/passwordPolicy'
+      responses:
+        '200':
+          description: Password policy updated
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/DatabaseError'
+    delete:
+      summary: Remove organization specific password policy
+      operationId: deleteOrgPasswordPolicy
+      tags:
+        - System Admin/Organizations
+        - Password Policy
+      security:
+        - JWTCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: Password policy removed
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/DatabaseError'
+
+  /system/passwordPolicy/effective:
+    get:
+      summary: Get effective password policy of an organization
+      description: Returns the organization specific policy if set, otherwise the global policy if set, otherwise the default policy.
+      operationId: getOrgEffectivePasswordPolicy
+      tags:
+        - System Admin/Organizations
+        - Password Policy
+      security:
+        - JWTCookie: []
+      parameters:
+        - name: orgID
+          description: Filter by users
+          in: query
+          schema:
+            type: number
+      responses:
+        '200':
+          description: Effective password policy returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/passwordPolicy'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
         '500':
           $ref: '#/components/responses/ServerError'
         '503':
@@ -6124,6 +6299,30 @@ components:
           type: string
           nullable: true
           description: Download link for the certificate
+    passwordPolicy:
+      type: object
+      properties:
+        pc_minLength:
+          type: integer
+          minimum: 0
+          default: 6
+          description: Minimum password length
+        pc_requireSpecialChars:
+          type: boolean
+          default: false
+          description: Require at least one special character
+        pc_requireUppercase:
+          type: boolean
+          default: false
+          description: Require at least one uppercase letter
+        pc_requireLowercase:
+          type: boolean
+          default: false
+          description: Require at least one lowercase letter
+        pc_requireNumbers:
+          type: boolean
+          default: false
+          description: Require at least one digit
     ldapConfig:
       type: object
       properties:
@@ -6815,6 +7014,8 @@ tags:
     description: Endpoints providing default data
   - name: LDAP
     description: Endpoints for LDAP operations
+  - name: Password Policy
+    description: Endpoints for password complexity policy management
   - name: Service
     description: Endpoints intended for other services
   - name: TasQ

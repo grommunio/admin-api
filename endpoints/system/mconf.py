@@ -54,6 +54,34 @@ def setLdapConfig():
     return jsonify(message="Force updated LDAP configuration" if forced else "LDAP configuration updated")
 
 
+@API.route(api.BaseRoute+"/system/mconf/passwordPolicy", methods=["GET", "DELETE"])
+@secure(requireDB=109, authLevel="user")
+def getPasswordPolicy():
+    from orm.domains import DefaultOrgParam
+    checkPermissions(SystemAdminROPermission() if request.method == "GET" else SystemAdminPermission())
+    if request.method == "DELETE":
+        DefaultOrgParam.wipePasswordPolicy()
+        return jsonify(message="Password policy reset to default")
+    policy = dict(DefaultOrgParam.PASSWORD_POLICY_DEFAULTS)
+    policy.update(DefaultOrgParam.loadPasswordPolicy())
+    return jsonify(data=policy)
+
+
+@API.route(api.BaseRoute+"/system/mconf/passwordPolicy", methods=["PUT"])
+@secure(requireDB=109, authLevel="user")
+def setPasswordPolicy():
+    from orm.domains import DefaultOrgParam
+    checkPermissions(SystemAdminPermission())
+    data = request.get_json(silent=True)
+    if data is None:
+        return jsonify(message="Missing configuration"), 400
+    error = DefaultOrgParam.validatePasswordPolicy(data)
+    if error:
+        return jsonify(message=error), 400
+    DefaultOrgParam.savePasswordPolicy(data)
+    return jsonify(message="Password policy updated")
+
+
 @API.route(api.BaseRoute+"/system/mconf/authmgr", methods=["GET", "DELETE"])
 @secure(requireDB=True, authLevel="user")
 def getAuthmgrConfig():

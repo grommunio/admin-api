@@ -121,6 +121,10 @@ def setUserPassword(args):
         except (KeyboardInterrupt, EOFError):
             cli.print(cli.col("\nAborted.", "yellow"))
             return 4
-    user.password = password
+    try:
+        user.password = password
+    except ValueError as err:
+        cli.print(cli.col(err.args[0], "yellow"))
+        return 6
     DB.session.commit()
     cli.print("Password updated")

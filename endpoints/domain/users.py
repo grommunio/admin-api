@@ -49,7 +49,10 @@ def resetPasswd(username):
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or not isinstance(data.get("new"), str):
         return jsonify(message="Incomplete data"), 400
-    user.password = data["new"]
+    try:
+        user.password = data["new"]
+    except ValueError as err:
+        return jsonify(message=err.args[0]), 400
     DB.session.commit()
     return jsonify(message="Password reset successfully.")
 
@@ -178,7 +181,10 @@ def setUserPassword(domainID, userID):
     data = request.get_json(silent=True)
     if data is None or "new" not in data:
         return jsonify(message="Incomplete data"), 400
-    user.password = data["new"]
+    try:
+        user.password = data["new"]
+    except ValueError as err:
+        return jsonify(message=err.args[0]), 400
     DB.session.commit()
     return jsonify(message="Success")
 

@@ -129,7 +129,7 @@ class LdapManager():
             _addIfDef(flat, "ldap_group_filter", config["groups"], "groupfilter")
             _addIfDef(flat, "ldap_group_name", config["groups"], "groupname")
             _addIfDef(flat, "ldap_group_memberof", config["groups"], "groupMemberAttr")
-        query = cls.query
+        query = cls.query.filter(cls.key.like("ldap_%"))
         if orgID is not None:
             query = query.filter(cls.orgID == orgID)
         query.delete(synchronize_session=False)
@@ -146,8 +146,65 @@ class LdapManager():
         DB.session.commit()
 
 
+class PasswordPolicyManager():
+    PASSWORD_POLICY_DEFAULTS = {
+        "pc_minLength": 6,
+        "pc_requireSpecialChars": False,
+        "pc_requireUppercase": False,
+        "pc_requireLowercase": False,
+        "pc_requireNumbers": False,
+    }
+
+    @classmethod
+    def validatePasswordPolicy(cls, config):
+        if not isinstance(config, dict):
+            return "Invalid password policy"
+        for key, value in config.items():
+            if key not in cls.PASSWORD_POLICY_DEFAULTS:
+                return "Unknown password policy option '{}'".format(key)
+            if key == "pc_minLength":
+                if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                    return "pc_minLength must be a non-negative integer"
+            elif not isinstance(value, bool):
+                return "{} must be a boolean".format(key)
+
+    @classmethod
+    def loadPasswordPolicy(cls, orgID=None):
+        query = cls.query.filter(cls.key.like("pc_%"))
+        if orgID is not None:
+            query = query.filter(cls.orgID == orgID)
+        entries = query.with_entities(cls.key, cls.value).all()
+        policy = {}
+        if len(entries) == 0:
+            return policy
+        for entry in entries:
+            if entry.key not in cls.PASSWORD_POLICY_DEFAULTS:
+                continue
+            if entry.key == "pc_minLength":
+                policy[entry.key] = int(entry.value)
+            else:
+                policy[entry.key] = entry.value.lower() in ("true", "yes", "1")
+        return policy
+
+    @classmethod
+    def savePasswordPolicy(cls, config, orgID=None):
+        cls.wipePasswordPolicy(orgID, commit=False)
+        for key, value in config.items():
+            DB.session.add(cls(key, str(value).lower() if isinstance(value, bool) else str(value), orgID))
+        DB.session.commit()
+
+    @classmethod
+    def wipePasswordPolicy(cls, orgID=None, commit=True):
+        query = cls.query.filter(cls.key.like("pc_%"))
+        if orgID is not None:
+            query = query.filter(cls.orgID == orgID)
+        query.delete(synchronize_session=False)
+        if commit:
+            DB.session.commit()
+
+
 # Introduced in n109
-class OrgParam(DB.Base, LdapManager):
+class OrgParam(DB.Base, LdapManager, PasswordPolicyManager):
     __tablename__ = "orgparam"
 
     orgID = Column("org_id", INTEGER(10, unsigned=True), ForeignKey(Orgs.ID), primary_key=True)
@@ -164,9 +221,33 @@ class OrgParam(DB.Base, LdapManager):
     def ldapOrgs(cls):
         return [entry[0] for entry in cls.query.with_entities(cls.orgID.distinct()).filter(cls.key.like("ldap_%"))]
 
+    @classmethod
+    def effectivePasswordPolicy(cls, orgID=None):
+        """Get the password policy that applies to an organization.
+
+        Returns the organization specific policy if set, otherwise the global policy if set,
+        otherwise the default policy. Options missing from the selected policy are filled with defaults.
+
+        Parameters
+        ----------
+        orgID : int, optional
+            ID of the organization. If omitted, the organization policy is skipped.
+
+        Returns
+        -------
+        dict
+            Effective password policy
+        """
+        policy = cls.loadPasswordPolicy(orgID) if orgID else {}
+        if not policy:
+            policy = DefaultOrgParam.loadPasswordPolicy()
+        result = dict(cls.PASSWORD_POLICY_DEFAULTS)
+        result.update(policy)
+        return result
+
 
 # Introduced in n109
-class DefaultOrgParam(DB.Base, LdapManager):
+class DefaultOrgParam(DB.Base, LdapManager, PasswordPolicyManager):
     __tablename__ = "default_orgparam"
 
     key = Column("key", VARCHAR(32), nullable=False, primary_key=True)

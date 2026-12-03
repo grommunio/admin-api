@@ -104,7 +104,10 @@ def updatePasswordUnauth(data):
         return jsonify(message="Cannot modify LDAP imported user"), 400
     if not user.chkPw(data["old"]):
         return jsonify(message="Invalid username or password"), 401
-    user.password = data["new"]
+    try:
+        user.password = data["new"]
+    except ValueError as err:
+        return jsonify(message=err.args[0]), 400
     DB.session.commit()
     return jsonify(message="Password updated for user '{}'".format(data["user"]))
 
@@ -125,7 +128,10 @@ def updatePassword():
         return jsonify(message="Cannot modify LDAP imported user"), 400
     if not user.chkPw(data["old"]):
         return jsonify(message="Old password does not match"), 403
-    user.password = data["new"]
+    try:
+        user.password = data["new"]
+    except ValueError as err:
+        return jsonify(message=err.args[0]), 400
     DB.session.commit()
     return jsonify(message="Password updated")
 
