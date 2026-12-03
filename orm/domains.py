@@ -141,7 +141,7 @@ class LdapManager():
     def wipeLdap(cls, orgID=None):
         query = cls.query.filter(cls.key.like("ldap_%"))
         if orgID is not None:
-            query.filter(cls.orgID == orgID)
+            query = query.filter(cls.orgID == orgID)
         query.delete(synchronize_session=False)
         DB.session.commit()
 
