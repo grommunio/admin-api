@@ -152,7 +152,7 @@ class Users(DataModel, DB.Base, NotifyTable):
     addressStatus = Column("address_status", TINYINT, nullable=False, server_default="0")
     privilegeBits = Column("privilege_bits", INTEGER(10, unsigned=True), nullable=False, default=0)
     externID = Column("externid", VARBINARY(64))
-    ldapSyncState = Column("ldap_sync_state", TINYINT, nullable=False, server_default="0")
+    ldapSyncState = OptionalC(135, "0", Column("ldap_sync_state", TINYINT, nullable=False, server_default="0"))
     chatID = OptionalC(78, "NULL", Column("chat_id", VARCHAR(26)))
     lang = Column("lang", VARCHAR(32), nullable=False, server_default="")
     homeserverID = OptionalC(104, "0", Column("homeserver", TINYINT(unsigned=True), nullable=False, server_default="0"))
