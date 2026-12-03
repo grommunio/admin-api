@@ -2509,6 +2509,13 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CSRFToken'
         - $ref: '#/components/parameters/domainID'
+        - name: maildir
+          description: Filter by username
+          required: false
+          in: query
+          schema:
+            type: boolean
+            default: true
       requestBody:
         content:
           application/json:

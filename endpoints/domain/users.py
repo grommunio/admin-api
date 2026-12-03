@@ -90,7 +90,8 @@ def createUser(domainID):
         return jsonify(message="Attribute 'chat' must be a boolean"), 400
     isContact = data.get("status") == Users.CONTACT
     isAdmin = data.get("status") == Users.ADMIN
-    result, code = Users.mkContact(data) if isContact else Users.create(data, maildir=(not isAdmin))
+    maildir = request.args.get("maildir", "true") == "true"
+    result, code = Users.mkContact(data) if isContact else Users.create(data, maildir=(not isAdmin and maildir))
     if code != 201:
         return jsonify(message=result), code
     return jsonify(result.fulldesc()), 201
