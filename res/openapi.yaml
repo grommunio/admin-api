@@ -2510,7 +2510,7 @@ paths:
         - $ref: '#/components/parameters/CSRFToken'
         - $ref: '#/components/parameters/domainID'
         - name: maildir
-          description: Filter by username
+          description: Create mail directory for user (default true, recommended)
           required: false
           in: query
           schema:
