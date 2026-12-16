@@ -143,7 +143,7 @@ def cliExmdbFolderPermissionsModify(args):
     from orm.users import Users, DB, UserSecondaryStores
     from services import Service
     from tools.rop import makeEidEx
-    from tools.constants import Permissions
+    from tools.constants import Permissions, PrivateFIDs
 
     if not args.revoke:
         if Users.query.filter(Users.username == args.username).count() == 0 and args.username not in ('default', 'anonymous'):
@@ -170,7 +170,7 @@ def cliExmdbFolderPermissionsModify(args):
         cli.print("New permissions for user '{}':".format(cli.col(args.username, attrs=["bold"])))
         Table([(_FolderNode(folder).print(cli), _cliExmdbFolderPermissionPrint(cli, perm))
                for folder, perm in zip(folders, perms)]).print(cli)
-    if DB.minVersion(91) and storeownerPerms:
+    if storeownerPerms and _isPrivate(args) and makeEidEx(1, PrivateFIDs.IPMSUBTREE) in fids and DB.minVersion(91):
         from sqlalchemy import insert
 
         primary = Users.query.with_entities(Users.ID).filter(Users.username == args.username).first()
