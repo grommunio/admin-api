@@ -13,6 +13,37 @@ from tools.misc import RecursiveDict
 logger = logging.getLogger("ldap")
 
 
+def keepLocalData(userdata, local, localAliases, hasAltnames):
+    """Merge LDAP data into an existing account without overwriting what is set in grommunio.
+
+    Parameters
+    ----------
+    userdata : dict
+        Account data from LDAP (services.ldap userdata()); changed in place
+    local : dict
+        Current properties of the account (name -> value)
+    localAliases : set
+        Current aliases of the account (lower case)
+    hasAltnames : bool
+        Whether the account has alternative login names
+
+    Returns
+    -------
+    dict
+        userdata
+    """
+    props = userdata.get("properties")
+    if props is not None:
+        for name, value in local.items():
+            if value is not None and value != "" and value != []:
+                props[name] = value
+    if "aliases" in userdata:
+        userdata["aliases"] = sorted(localAliases | {alias.lower() for alias in userdata["aliases"]})
+    if hasAltnames:
+        userdata.pop("altnames", None)
+    return userdata
+
+
 def downsyncUser(user, externID=None):
     """Synchronize a user from LDAP.
 
@@ -37,10 +68,17 @@ def downsyncUser(user, externID=None):
         user.ldapSyncState = state
         DB.session.commit()
 
+    # What is set in grommunio (admin page, CLI) wins over LDAP for an existing account: LDAP only fills properties
+    # the account has no value for and adds its aliases to the account's (an LDAP entry without an alias attribute
+    # used to replace the alias list with an empty one). New accounts still take everything from LDAP.
+    local = dict(user.properties.items())
+    localAliases = {alias.aliasname.lower() for alias in user.aliases}
+    hasAltnames = bool(user.altnames)
+
     userdata = None
     code = None
     with Service("ldap", user.orgID, errors=Service.SUPPRESS_INOP) as ldap:
-        userdata, code = ldap.downsyncUser(externID or user.externID, user.properties)
+        userdata, code = ldap.downsyncUser(externID or user.externID, dict(local))
 
     if userdata is None:
         updateSyncState(user, Users.SYNC_FAILED)
@@ -49,6 +87,7 @@ def downsyncUser(user, externID=None):
             DB.session.commit()
         return "Could not connect to LDAP server" if code == 503 else "User is orphaned", code
 
+    keepLocalData(userdata, local, localAliases, hasAltnames)
     try:
         try:
             user.fromdict(userdata)
