@@ -38,7 +38,7 @@ def downsyncUser(user, externID=None):
         DB.session.commit()
 
     userdata = None
-    code = None
+    code = 503
     with Service("ldap", user.orgID, errors=Service.SUPPRESS_INOP) as ldap:
         userdata, code = ldap.downsyncUser(externID or user.externID, user.properties)
 
