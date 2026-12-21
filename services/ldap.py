@@ -315,7 +315,7 @@ class LdapService:
                 config["users"]["contactname"] = key
                 break
         config["enableContacts"] = bool(config["users"].get("contactFilter") and config["users"].get("contactname"))
-        if config["groups"]:
+        if "groups" in config and config["groups"]:
             for required in ("groupaddr", "groupfilter", "groupname"):
                 if required not in config["groups"] or not config["groups"][required]:
                     raise KeyError("Missing required config value '{}'"
