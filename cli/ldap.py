@@ -120,8 +120,8 @@ def _getOrgID(spec):
 def _getOrgIDs(args):
     from orm.domains import Orgs
     if "organization" not in args or not args.organization:
-        return set([0]+[org.ID for org in Orgs.query.with_entities(Orgs.ID).distinct()])
-    return tuple(_getOrgID(spec) for spec in args.organization)
+        return [0] + [org.ID for org in Orgs.query.with_entities(Orgs.ID).distinct()]
+    return [_getOrgID(spec) for spec in args.organization]
 
 
 def _getOrgName(orgID):
