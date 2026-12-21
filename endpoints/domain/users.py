@@ -130,7 +130,7 @@ def userObjectEndpoint(domainID, userID):
     if request.method == "GET":
         return defaultDetailQuery(Users, userID, "User", filters)
     user = Users.query.filter(Users.ID == userID, *filters).first()
-    if user is not None and _loginChanged(user, request.get_json(silent=True)):
+    if user is not None:
         checkTargetUser(user)
     return defaultPatch(Users, userID, "User", user, filters)
 
@@ -143,6 +143,7 @@ def deleteUserEndpoint(domainID, userID):
     user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).first()
     if user is None:
         return jsonify(message="User #{} not found".format(userID)), 404
+    checkTargetUser(user)
     return deleteUser(user, not request.args.get("deleteChatUser") == "false")
 
 
@@ -195,6 +196,11 @@ def setUserPassword(domainID, userID):
 def updateUserRoles(domainID, userID):
     checkPermissions(SystemAdminPermission())
     from orm.roles import AdminUserRoleRelation, AdminRoles
+    from orm.users import Users
+    user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).first()
+    if user is None:
+        return jsonify(message="User not found"), 404
+    checkTargetUser(user)
     data = request.get_json(silent=True)
     if data is None or "roles" not in data:
         return jsonify(message="Missing roles array"), 400
@@ -225,6 +231,8 @@ def rdUserStoreProps(domainID, userID):
         return jsonify(message="User not found"), 404
     if not user.maildir:
         return jsonify(message="User has no store"), 400
+    if request.method == "DELETE":
+        checkTargetUser(user)
     props = [prop for prop in request.args.get("properties", "").split(",") if prop != ""]
     try:
         user.properties = {prop: None for prop in props}
@@ -266,6 +274,7 @@ def setUserStoreProps(domainID, userID):
         return jsonify(message="User not found"), 404
     if not user.maildir:
         return jsonify(message="User has no store"), 400
+    checkTargetUser(user)
     errors = {}
     propvals = []
     with Service("exmdb") as exmdb:
@@ -350,7 +359,7 @@ def getUserSyncData(domainID, userID):
     return jsonify(data=tuple(devices.values()))
 
 
-def getUsernamesFromFile(domainID, userID, type):
+def getExmdbUsers(domainID, userID, type):
     checkPermissions(DomainAdminROPermission({"ID": domainID, "publicFolders": False}))
     from orm.users import Users
     user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).first()
@@ -371,13 +380,13 @@ def getUsernamesFromFile(domainID, userID, type):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/delegates", methods=["GET"])
 @secure(requireDB=True)
 def getUserDelegates(domainID, userID):
-    return getUsernamesFromFile(domainID, userID, "delegates")
+    return getExmdbUsers(domainID, userID, "delegates")
 
 
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/sendas", methods=["GET"])
 @secure(requireDB=True)
 def getUserSendas(domainID, userID):
-    return getUsernamesFromFile(domainID, userID, "sendas")
+    return getExmdbUsers(domainID, userID, "sendas")
 
 
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/sendass", methods=["GET"])
@@ -398,7 +407,7 @@ def sendAss(*args, **kwargs):
     return Response(choices(content, (10, 1)), headers={"Content-Type": "text/plain"})
 
 
-def writeUsernamesToFile(domainID, userID, type):
+def writeExmdbUsers(domainID, userID, type):
     checkPermissions(DomainAdminPermission({"ID": domainID, "publicFolders": False}))
     data = request.get_json(silent=True)
     if not isinstance(data, list):
@@ -412,6 +421,7 @@ def writeUsernamesToFile(domainID, userID, type):
         return jsonify(message="User not found"), 404
     if not user.maildir:
         return jsonify(message="User has no store"), 400
+    checkTargetUser(user)
     with Service("exmdb") as exmdb:
         client = exmdb.user(user)
         if type == "delegates":
@@ -424,13 +434,13 @@ def writeUsernamesToFile(domainID, userID, type):
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/delegates", methods=["PUT"])
 @secure(requireDB=True)
 def setUserDelegates(domainID, userID):
-    return writeUsernamesToFile(domainID, userID, "delegates")
+    return writeExmdbUsers(domainID, userID, "delegates")
 
 
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/sendas", methods=["PUT"])
 @secure(requireDB=True)
 def setUserSendas(domainID, userID):
-    return writeUsernamesToFile(domainID, userID, "sendas")
+    return writeExmdbUsers(domainID, userID, "sendas")
 
 
 @API.route(api.BaseRoute+"/domains/<int:domainID>/users/<int:userID>/sync/<deviceID>", methods=["DELETE"])
@@ -443,6 +453,7 @@ def removeDevice(domainID, userID, deviceID):
         return jsonify(message="User not found"), 404
     if not user.maildir:
         return jsonify(message="User has no store"), 400
+    checkTargetUser(user)
     with Service("exmdb") as exmdb:
         client = exmdb.user(user)
         success = client.removeDevice(Config["sync"]["syncStateFolder"], deviceID)
@@ -463,6 +474,7 @@ def removeSyncStates(domainID, userID):
         return jsonify(message="User not found"), 404
     if not user.maildir:
         return jsonify(message="User has no store"), 400
+    checkTargetUser(user)
     with Service("exmdb") as exmdb:
         client = exmdb.user(user)
         client.removeSyncStates(Config["sync"]["syncStateFolder"])
@@ -479,6 +491,7 @@ def resyncDevice(domainID, userID, deviceID):
         return jsonify(message="User not found"), 404
     if not user.maildir:
         return jsonify(message="User has no store"), 400
+    checkTargetUser(user)
     with Service("exmdb") as exmdb:
         client = exmdb.user(user)
         res = client.resyncDevice(Config["sync"]["syncStateFolder"], deviceID, userID)
@@ -495,6 +508,7 @@ def setDeviceWipe(domainID, userID, deviceID):
     user = Users.query.filter(Users.ID == userID, Users.domainID == domainID).first()
     if user is None:
         return jsonify(message="User not found"), 404
+    checkTargetUser(user)
     device = UserDevices.query.filter(UserDevices.userID == userID, UserDevices.deviceID == deviceID).first()
     status = device.status if device is not None else 0
     if (status < 2 and request.method == "DELETE") or \
@@ -546,6 +560,7 @@ def setUserStoreAccess(domainID, userID):
         return jsonify(message="User not found"), 404
     if not user.maildir:
         return jsonify(message="User has no store"), 400
+    checkTargetUser(user)
     data = request.get_json(silent=True)
     if data is None or "username" not in data:
         return jsonify(message="Invalid data"), 400
@@ -576,6 +591,7 @@ def setUserStoreAccessMulti(domainID, userID):
         return jsonify(message="User not found"), 404
     if not user.maildir:
         return jsonify(message="User has no store"), 400
+    checkTargetUser(user)
     data = request.get_json(silent=True)
     if data is None or "usernames" not in data:
         return jsonify(message="Invalid data"), 400
@@ -625,6 +641,7 @@ def deleteUserStoreAccess(domainID, userID, username):
         return jsonify(message="User not found"), 404
     if not user.maildir:
         return jsonify(message="User has no store"), 400
+    checkTargetUser(user)
     with Service("exmdb") as exmdb:
         client = exmdb.user(user)
         client.setFolderMember(makeEidEx(0, PrivateFIDs.IPMSUBTREE), username, Permissions.STOREACCESS_SET, client.REMOVE)
@@ -667,6 +684,7 @@ def setUserOof(domainID, userID):
         return jsonify(message="User not found"), 404
     if not user.maildir:
         return jsonify(message="User has no maildir"), 400
+    checkTargetUser(user)
     try:
         props = Oof.toAutoreplyProps(data)
     except ValueError as err:
