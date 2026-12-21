@@ -924,8 +924,13 @@ class Users(DataModel, DB.Base, NotifyTable):
 
     @validates("username")
     def validateUsername(self, key, value, *args):
-        if not self.username == value and Altnames.query.filter(Altnames.altname == value).count():
+        if self.username == value:
+            return value
+        if Altnames.query.filter(Altnames.altname == value).count():
             raise ValueError("Username is already used as alternative name")
+        # checkAlias refuses an alias that is already a username, refuse the reverse as well
+        if Aliases.query.filter(Aliases.aliasname == value).count():
+            raise ValueError("Username is already used as alias")
         return value
 
     def syncStore(self, delete=None):
