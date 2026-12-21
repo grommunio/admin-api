@@ -507,6 +507,8 @@ class LdapService:
         from orm.domains import OrgParam, DefaultOrgParam
         config = OrgParam.loadLdap(orgID) if orgID is not None else DefaultOrgParam.loadLdap()
         if config is None:
+            if orgID is None:
+                raise ServiceUnavailableError("LDAP not configured")
             raise InstanceDefault()
         return config
 
