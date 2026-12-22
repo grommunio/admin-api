@@ -2480,6 +2480,7 @@ paths:
             type: string
             enum: [""]
           allowEmptyValue: true
+        - $ref: '#/components/parameters/attributes'
         - $ref: '#/components/parameters/propnames'
       responses:
         '200':
@@ -5617,6 +5618,13 @@ components:
       schema:
         type: integer
         default: 0
+    attributes:
+      name: attributes
+      description: Comma separated list of attributes to return, takes precedence over the detail level. The ID is always
+        included. Unlike detail level 2, this does not read the store of each user.
+      in: query
+      schema:
+        type: string
     propnames:
       name: properties
       description: Comma separated list of properties to return

@@ -416,8 +416,17 @@ def userQuery(domainID=None, filters=()):
             except ValueError:
                 return jsonify(message=f"Unknown user property '{prop}'"), 400
 
+    spec = verbosity
+    if "attributes" in request.args:
+        # Naming the attributes spares reading the store of every listed user, which level 2 implies
+        spec = set(request.args["attributes"].split(",")) | {"ID"}
+        unknown = spec - {prop.attr for prop in Users._meta.props(predicate=lambda prop: "hidden" not in prop.flags)}
+        if unknown:
+            return jsonify(message="Unknown attribute '{}'".format(min(unknown))), 400
+        query = Users.optimize_query(query, spec)
+
     count = query.count()
-    data = [user.todict(verbosity) for user in query.limit(limit).offset(offset).all()]
+    data = [user.todict(spec) for user in query.limit(limit).offset(offset).all()]
     if verbosity < 2 and "properties" in request.args:
         tags = [getattr(PropTags, prop.upper(), None) for prop in request.args["properties"].split(",")]
         for user in data:
