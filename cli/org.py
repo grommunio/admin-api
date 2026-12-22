@@ -111,7 +111,7 @@ def cliOrgDelete(args):
         domains = Domains.query.filter(Domains.orgID == org.ID).all()
         for domain in domains:
             if args.deactivate:
-                domain.delete()
+                domain.softDelete()
         Domains.query.filter(Domains.orgID == org.ID).update({Domains.orgID: 0})
     elif len(org.domains) != 0:
         cli.print(cli.col("Cannot delete organization with domains. Specify --drop or --deactivate.", "red"))

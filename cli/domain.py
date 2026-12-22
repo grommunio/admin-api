@@ -113,7 +113,7 @@ def cliDomainDeleteRecover(args):
         return 2
     domain = domains[0]
     if args.delete:
-        domain.delete()
+        domain.softDelete()
     else:
         domain.recover()
     DB.session.commit()
