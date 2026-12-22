@@ -337,6 +337,8 @@ class Users(DataModel, DB.Base, NotifyTable):
                 raise ValueError("'{}' is not a valid e-mail address".format(username))
             if not isContact and not formats.email.match(self.username):
                 raise ValueError("'{}' is not a valid e-mail address".format(self.username))
+            if any(alias.aliasname == self.username.lower() for alias in self.aliases):
+                self.aliases = [alias for alias in self.aliases if alias.aliasname != self.username.lower()]
 
         # Cleanup incorrectly saved aliases in DB
         currentAliases = self.aliases
@@ -929,7 +931,8 @@ class Users(DataModel, DB.Base, NotifyTable):
         if Altnames.query.filter(Altnames.altname == value).count():
             raise ValueError("Username is already used as alternative name")
         # checkAlias refuses an alias that is already a username, refuse the reverse as well
-        if Aliases.query.filter(Aliases.aliasname == value).count():
+        # An alias of this very user is no obstacle, fromdict() drops it once the user has taken its name
+        if Aliases.query.filter(Aliases.aliasname == value, Aliases.mainname != (self.username or "")).count():
             raise ValueError("Username is already used as alias")
         return value
 
