@@ -335,8 +335,8 @@ class Users(DataModel, DB.Base, NotifyTable):
                 self.username = username
             else:
                 raise ValueError("'{}' is not a valid e-mail address".format(username))
-            if not isContact and not formats.email.match(self.username):
-                raise ValueError("'{}' is not a valid e-mail address".format(self.username))
+            if not isContact and not formats.email.match(username):
+                raise ValueError("'{}' is not a valid e-mail address".format(username))
 
         # Cleanup incorrectly saved aliases in DB
         currentAliases = self.aliases
@@ -344,12 +344,20 @@ class Users(DataModel, DB.Base, NotifyTable):
             DataModel.fromdict(self, { "aliases": [] })
             DB.session.flush()
             DataModel.fromdict(self, { "aliases": set([a.aliasname.lower() for a in currentAliases])})
+            DB.session.flush()
 
-        # Deduplicate aliases
+        # Deduplicate aliases and remove aliases that equals username
         if "aliases" in patches:
-            aliases = set([alias.lower() for alias in patches.get("aliases")])
-
+            aliases = set([alias.lower() for alias in patches.get("aliases") if alias.lower() != self.username])
             patches["aliases"] = aliases
+
+        # Deduplicate altnames and remove altnames that equals username
+        if "altnames" in patches:
+            altnames = set([alt["altname"].lower() for alt in patches.get("altnames") if alt["altname"].lower() != self.username])
+            altnames = [{
+                "altname": altname,
+            } for altname in altnames]
+            patches["altnames"] = altnames
 
         DataModel.fromdict(self, patches, *args, **kwargs)
         # The MTA looks up forwards by username, which therefore must be the address of a real user
@@ -745,6 +753,16 @@ class Users(DataModel, DB.Base, NotifyTable):
             if Users.query.filter(func.lower(Users.username) == alias, Users.ID != self.ID).first() is not None:
                 raise ValueError("'{}' already exists as a user".format(alias))
 
+            # Alias mustn't be existing alias of other user
+            aliases = [a.aliasname for a in Aliases.query.with_entities(Aliases.aliasname).filter(Aliases.mainname != self.username)]
+            if alias in aliases:
+                raise ValueError(f"Alias '{alias}' already belongs '{Aliases.query.filter(Aliases.aliasname == alias).first().mainname}'")
+
+            # Alias mustn't be existing username/email
+            usernames = [user.username.lower() for user in Users.query.with_entities(Users.username)]
+            if alias in usernames:
+                raise ValueError(f"Altname '{alias}' is already defined as an email address")
+
         return value
 
     @validates("altnames")
@@ -759,7 +777,7 @@ class Users(DataModel, DB.Base, NotifyTable):
             # Altname mustn't be existing altname
             altnames = [alt.altname.lower() for alt in Altnames.query.with_entities(Altnames.altname).filter(Altnames.userID != self.ID)]
             if altname in altnames:
-                raise ValueError(f"Altname '{altname}' already belongs to another user")
+                raise ValueError(f"Altname '{altname}' already belongs to '{Altnames.query.filter(Altnames.altname == altname).first().user.username}'")
 
             # Altname mustn't be existing username/email
             usernames = [user.username.lower() for user in Users.query.with_entities(Users.username)]
@@ -924,8 +942,15 @@ class Users(DataModel, DB.Base, NotifyTable):
 
     @validates("username")
     def validateUsername(self, key, value, *args):
-        if not self.username == value and Altnames.query.filter(Altnames.altname == value).count():
-            raise ValueError("Username is already used as alternative name")
+        if self.username == value:
+            return value
+        # Check if username already exists
+        if value in [user.username for user in Users.query.with_entities(Users.username).filter(Users.ID != self.ID)]:
+            raise ValueError("Username is already taken")
+        if Altnames.query.filter(Altnames.altname == value, Altnames.userID != (self.ID)).count():
+            raise ValueError(f"Username is already used as altname of '{Altnames.query.filter(Altnames.altname == value).first().user.username}'")
+        if Aliases.query.filter(Aliases.aliasname == value, Aliases.mainname != (self.username or "")).count():
+            raise ValueError(f"Username is already used as an alias of '{Aliases.query.filter(Aliases.aliasname == value).first().mainname}'")
         return value
 
     def syncStore(self, delete=None):
