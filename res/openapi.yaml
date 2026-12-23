@@ -2232,6 +2232,7 @@ paths:
                           oneOf:
                             - type: string
                             - type: number
+                            - type: boolean
 
         '400':
           $ref: '#/components/responses/InvalidRequest'
@@ -2906,6 +2907,7 @@ paths:
                           oneOf:
                             - type: string
                             - type: number
+                            - type: boolean
                           description: Sync version
                         foldersSyncable:
                           type: integer
